@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Java / Spring
+backend/target/
+target/
+*.class
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+**/application-local.yml
+
+# Local uploaded files (keep the directory itself)
+storage/uploads/*
+!storage/uploads/.gitkeep
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

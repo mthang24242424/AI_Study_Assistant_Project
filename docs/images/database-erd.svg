@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1780" viewBox="0 0 2000 1780" role="img" aria-labelledby="title desc">
+<title id="title">ERD cơ sở dữ liệu</title><desc id="desc">Sơ đồ tám bảng chính và các quan hệ dữ liệu trong SRS phiên bản 1.2.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f5f9ff"/><stop offset="1" stop-color="#edf5fb"/></linearGradient><filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#294c68" flood-opacity=".10"/></filter></defs><rect width="2000" height="1780" fill="url(#bg)"/>
+<text x="55" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#123a5a">M&#212; H&#204;NH DỮ LIỆU (ERD)</text>
+<text x="55" y="84" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="400" fill="#59758c">Kh&#243;a ch&#237;nh (PK) &#183; kh&#243;a ngoại (FK) &#183; kh&#243;a duy nhất (UK) &#183; quan hệ 1–N</text>
+<g fill="none" stroke="#6a91ac" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M390 275H450"/>
+<path d="M820 275H900"/>
+<path d="M1320 275H1420"/>
+<path d="M270 170V130H1110V170"/>
+<path d="M300 170V112H1640V170"/>
+<path d="M230 411V1150H660V1190"/>
+<path d="M635 470V660"/>
+<path d="M820 470V600H1640V530"/>
+<path d="M635 660V600H1110V660"/>
+<path d="M635 1020V1190"/>
+<path d="M1110 937V1190"/>
+<path d="M870 1390H1000"/>
+<path d="M470 1260H430V1140H470"/>
+</g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="393" y="259">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="835" y="259">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="1340" y="259">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="690" y="122">người dùng tải tài liệu · 1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="1290" y="105">người dùng sở hữu preview · 1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="275" y="1138">người dùng làm lượt thi · 1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="646" y="565">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="1125" y="592">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="850" y="590">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="648" y="1110">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="1122" y="1065">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="885" y="1373">1 — N</text></g>
+<g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" fill="#55758c"><text x="300" y="1204">lượt nguồn</text></g>
+<g filter="url(#shadow)"><rect x="40" y="170" width="350" height="241" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M40 186 Q40 170 56 170 H374 Q390 170 390 186 V228 H40 Z" fill="#e5f1f9"/><path d="M40 228H390" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="58" y="208" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">USERS</text>
+<text x="58" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M40 269H390" stroke="#edf2f6" stroke-width="1"/>
+<text x="58" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">email (UK)</text>
+<path d="M40 305H390" stroke="#edf2f6" stroke-width="1"/>
+<text x="58" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">password_hash</text>
+<path d="M40 341H390" stroke="#edf2f6" stroke-width="1"/>
+<text x="58" y="364" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">full_name</text>
+<path d="M40 377H390" stroke="#edf2f6" stroke-width="1"/>
+<text x="58" y="400" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">created_at &#183; updated_at</text>
+<g filter="url(#shadow)"><rect x="450" y="170" width="370" height="241" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M450 186 Q450 170 466 170 H804 Q820 170 820 186 V228 H450 Z" fill="#e5f1f9"/><path d="M450 228H820" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="468" y="208" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">SUBJECTS</text>
+<text x="468" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M450 269H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">user_id (FK)</text>
+<path d="M450 305H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">name &#183; description</text>
+<path d="M450 341H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="364" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">created_at &#183; updated_at</text>
+<path d="M450 377H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="400" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">deleted_at &#183; soft delete</text>
+<g filter="url(#shadow)"><rect x="900" y="170" width="420" height="277" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M900 186 Q900 170 916 170 H1304 Q1320 170 1320 186 V228 H900 Z" fill="#e5f1f9"/><path d="M900 228H1320" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="918" y="208" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">STUDY_DOCUMENTS</text>
+<text x="918" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M900 269H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">subject_id &#183; user_id (FK)</text>
+<path d="M900 305H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">title &#183; file_name &#183; file_type</text>
+<path d="M900 341H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="364" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">file_path &#183; file_size</text>
+<path d="M900 377H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="400" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">extracted_content</text>
+<path d="M900 413H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="436" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">created_at &#183; updated_at</text>
+<g filter="url(#shadow)"><rect x="1420" y="170" width="440" height="277" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M1420 186 Q1420 170 1436 170 H1844 Q1860 170 1860 186 V228 H1420 Z" fill="#e5f1f9"/><path d="M1420 228H1860" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="1438" y="208" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">AI_GENERATION_PREVIEWS</text>
+<text x="1438" y="256" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M1420 269H1860" stroke="#edf2f6" stroke-width="1"/>
+<text x="1438" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">user_id &#183; subject_id (FK)</text>
+<path d="M1420 305H1860" stroke="#edf2f6" stroke-width="1"/>
+<text x="1438" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">document_id (FK, nullable)</text>
+<path d="M1420 341H1860" stroke="#edf2f6" stroke-width="1"/>
+<text x="1438" y="364" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">validated_payload &#183; JSONB</text>
+<path d="M1420 377H1860" stroke="#edf2f6" stroke-width="1"/>
+<text x="1438" y="400" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">expires_at &#183; used_at</text>
+<path d="M1420 413H1860" stroke="#edf2f6" stroke-width="1"/>
+<text x="1438" y="436" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">created_at</text>
+<g filter="url(#shadow)"><rect x="450" y="660" width="370" height="277" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M450 676 Q450 660 466 660 H804 Q820 660 820 676 V718 H450 Z" fill="#e5f1f9"/><path d="M450 718H820" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="468" y="698" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">QUIZZES</text>
+<text x="468" y="746" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M450 759H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="782" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">subject_id (FK)</text>
+<path d="M450 795H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="818" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">title &#183; difficulty</text>
+<path d="M450 831H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="854" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">question_count</text>
+<path d="M450 867H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="890" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">created_at &#183; updated_at</text>
+<path d="M450 903H820" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="926" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">deleted_at &#183; soft delete</text>
+<g filter="url(#shadow)"><rect x="900" y="660" width="420" height="277" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M900 676 Q900 660 916 660 H1304 Q1320 660 1320 676 V718 H900 Z" fill="#e5f1f9"/><path d="M900 718H1320" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="918" y="698" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">QUESTIONS</text>
+<text x="918" y="746" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M900 759H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="782" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">quiz_id (FK)</text>
+<path d="M900 795H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="818" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">content &#183; options &#183; JSONB</text>
+<path d="M900 831H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="854" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">correct_answer &#183; explanation</text>
+<path d="M900 867H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="890" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">source_reference</text>
+<path d="M900 903H1320" stroke="#edf2f6" stroke-width="1"/>
+<text x="918" y="926" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">order_index &#183; timestamps</text>
+<g filter="url(#shadow)"><rect x="450" y="1190" width="420" height="349" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M450 1206 Q450 1190 466 1190 H854 Q870 1190 870 1206 V1248 H450 Z" fill="#e5f1f9"/><path d="M450 1248H870" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="468" y="1228" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">ATTEMPTS</text>
+<text x="468" y="1276" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M450 1289H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1312" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">quiz_id &#183; user_id (FK)</text>
+<path d="M450 1325H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1348" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">source_attempt_id (FK, nullable)</text>
+<path d="M450 1361H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1384" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">status &#183; attempt_type</text>
+<path d="M450 1397H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1420" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">started_at &#183; deadline_at</text>
+<path d="M450 1433H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1456" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">completed_at &#183; score</text>
+<path d="M450 1469H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1492" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">correct_count &#183; total_questions</text>
+<path d="M450 1505H870" stroke="#edf2f6" stroke-width="1"/>
+<text x="468" y="1528" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">duration_seconds &#183; created_at</text>
+<g filter="url(#shadow)"><rect x="1000" y="1190" width="500" height="385" rx="16" fill="#ffffff" stroke="#b8cede" stroke-width="1.5"/><path d="M1000 1206 Q1000 1190 1016 1190 H1484 Q1500 1190 1500 1206 V1248 H1000 Z" fill="#e5f1f9"/><path d="M1000 1248H1500" stroke="#c6d9e7" stroke-width="1.5"/></g>
+<text x="1018" y="1228" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#164569">ATTEMPT_ANSWERS</text>
+<text x="1018" y="1276" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">id &#183; UUID (PK)</text>
+<path d="M1000 1289H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1312" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">attempt_id (FK)</text>
+<path d="M1000 1325H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1348" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">question_id (FK, nullable)</text>
+<path d="M1000 1361H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1384" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">question_snapshot</text>
+<path d="M1000 1397H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1420" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">options_snapshot &#183; JSONB</text>
+<path d="M1000 1433H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1456" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">correct_answer_snapshot</text>
+<path d="M1000 1469H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1492" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">explanation_snapshot</text>
+<path d="M1000 1505H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1528" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">selected_option &#183; is_correct</text>
+<path d="M1000 1541H1500" stroke="#edf2f6" stroke-width="1"/>
+<text x="1018" y="1564" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" fill="#36546b">order_index</text>
+</svg>
