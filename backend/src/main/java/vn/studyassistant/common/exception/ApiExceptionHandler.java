@@ -1,0 +1,138 @@
+package vn.studyassistant.common.exception;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import vn.studyassistant.auth.service.EmailAlreadyExistsException;
+import vn.studyassistant.auth.service.InvalidPasswordException;
+
+@RestControllerAdvice
+public class ApiExceptionHandler {
+
+	private static final Logger logger = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	ResponseEntity<ApiErrorResponse> handleMethodArgumentNotValid(MethodArgumentNotValidException exception) {
+		Map<String, String> fieldErrors = new LinkedHashMap<>();
+		for (FieldError fieldError : exception.getBindingResult().getFieldErrors()) {
+			String message = fieldError.getDefaultMessage() == null
+					? "Giá trị không hợp lệ"
+					: fieldError.getDefaultMessage();
+			fieldErrors.putIfAbsent(fieldError.getField(), message);
+		}
+		return error(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Dữ liệu đầu vào không hợp lệ", fieldErrors);
+	}
+
+	@ExceptionHandler(ConstraintViolationException.class)
+	ResponseEntity<ApiErrorResponse> handleConstraintViolation(ConstraintViolationException exception) {
+		Map<String, String> fieldErrors = new LinkedHashMap<>();
+		for (ConstraintViolation<?> violation : exception.getConstraintViolations()) {
+			String propertyPath = violation.getPropertyPath().toString();
+			String field = propertyPath.substring(propertyPath.lastIndexOf('.') + 1);
+			fieldErrors.putIfAbsent(field, violation.getMessage());
+		}
+		return error(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Dữ liệu đầu vào không hợp lệ", fieldErrors);
+	}
+
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	ResponseEntity<ApiErrorResponse> handleUnreadableMessage(HttpMessageNotReadableException exception) {
+		return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_BODY", "Nội dung request không hợp lệ");
+	}
+
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	ResponseEntity<ApiErrorResponse> handleDataIntegrityViolation(DataIntegrityViolationException exception) {
+		return error(HttpStatus.CONFLICT, "DATA_CONFLICT", "Dữ liệu bị xung đột");
+	}
+
+	@ExceptionHandler(EmailAlreadyExistsException.class)
+	ResponseEntity<ApiErrorResponse> handleEmailAlreadyExists(EmailAlreadyExistsException exception) {
+		return error(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "Email đã được đăng ký");
+	}
+
+	@ExceptionHandler(InvalidPasswordException.class)
+	ResponseEntity<ApiErrorResponse> handleInvalidPassword(InvalidPasswordException exception) {
+		return error(
+				HttpStatus.BAD_REQUEST,
+				"VALIDATION_ERROR",
+				"Dữ liệu đầu vào không hợp lệ",
+				Map.of("password", exception.getMessage()));
+	}
+
+	@ExceptionHandler(NoResourceFoundException.class)
+	ResponseEntity<ApiErrorResponse> handleNotFound(NoResourceFoundException exception) {
+		return error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Không tìm thấy tài nguyên");
+	}
+
+	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+	ResponseEntity<ApiErrorResponse> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException exception) {
+		return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "Định dạng dữ liệu không được hỗ trợ");
+	}
+
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	ResponseEntity<ApiErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
+		return error(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "File vượt quá dung lượng cho phép");
+	}
+
+	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+	ResponseEntity<ApiErrorResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException exception) {
+		return error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ");
+	}
+
+	@ExceptionHandler(AuthenticationException.class)
+	ResponseEntity<ApiErrorResponse> handleUnauthenticated(AuthenticationException exception) {
+		return error(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Chưa đăng nhập hoặc thông tin xác thực không hợp lệ");
+	}
+
+	@ExceptionHandler(AccessDeniedException.class)
+	ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException exception) {
+		return error(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không có quyền thực hiện thao tác này");
+	}
+
+	@ExceptionHandler(ErrorResponseException.class)
+	ResponseEntity<ApiErrorResponse> handleErrorResponse(ErrorResponseException exception) {
+		HttpStatusCode status = exception.getStatusCode();
+		String code = status instanceof HttpStatus httpStatus ? httpStatus.name() : "HTTP_" + status.value();
+		return error(status, code, "Yêu cầu không thể xử lý");
+	}
+
+	@ExceptionHandler(Exception.class)
+	ResponseEntity<ApiErrorResponse> handleUnexpected(Exception exception) {
+		logger.error("Unexpected API error", exception);
+		return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR", "Đã xảy ra lỗi hệ thống");
+	}
+
+	private ResponseEntity<ApiErrorResponse> error(HttpStatusCode status, String code, String message) {
+		return error(status, code, message, Map.of());
+	}
+
+	private ResponseEntity<ApiErrorResponse> error(
+			HttpStatusCode status,
+			String code,
+			String message,
+			Map<String, String> fieldErrors) {
+		ApiErrorResponse response = new ApiErrorResponse(Instant.now(), status.value(), code, message, fieldErrors);
+		return ResponseEntity.status(status).body(response);
+	}
+}
