@@ -365,7 +365,8 @@ lượt thi thông thường.
 
 -   **FR-1.1 -- Đăng ký:** Người dùng đăng ký bằng họ tên, email và mật
     khẩu. Email phải đúng định dạng và duy nhất. Mật khẩu tối thiểu 8 ký
-    tự. Mật khẩu được mã hóa bằng BCrypt trước khi lưu.
+    tự và tối đa 72 byte UTF-8 theo giới hạn của BCrypt. Mật khẩu được
+    mã hóa bằng BCrypt trước khi lưu.
 -   **FR-1.2 -- Đăng nhập:** Người dùng đăng nhập bằng email và mật
     khẩu. Backend xác thực và cấp JWT có thời hạn 24 giờ trong cookie
     `study_access` với thuộc tính `HttpOnly`, `SameSite=Lax`; bật
@@ -968,6 +969,7 @@ Backend chỉ chấp nhận preview còn hạn, chưa dùng và thuộc người
   GET      `/api/auth/csrf`       Set cookie XSRF-TOKEN và trả CSRF token
   POST     `/api/auth/logout`     Xóa cookie JWT và CSRF
   GET      `/api/auth/me`         Lấy thông tin người dùng hiện tại
+  PATCH    `/api/auth/me`         Cập nhật họ tên người dùng hiện tại
 
 ## 7.3. Subjects
 
