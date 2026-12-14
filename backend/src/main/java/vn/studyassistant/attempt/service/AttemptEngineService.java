@@ -71,13 +71,14 @@ public class AttemptEngineService {
 		int order = 0;
 		for (QuizQuestion question : questions) {
 			order++;
+			UUID attemptAnswerId = UUID.randomUUID();
 			jdbcTemplate.update("""
-					INSERT INTO attempt_answers(attempt_id, question_id, question_snapshot, options_snapshot,
+					INSERT INTO attempt_answers(id, attempt_id, question_id, question_snapshot, options_snapshot,
 						correct_answer_snapshot, explanation_snapshot, order_index)
-					VALUES (?, ?, ?, ?::jsonb, ?, ?, ?)
-					""", attemptId, question.id(), question.content(), toJson(question.options()), question.correctAnswer(),
+					VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+					""", attemptAnswerId, attemptId, question.id(), question.content(), toJson(question.options()), question.correctAnswer(),
 					question.explanation(), order);
-			responseQuestions.add(new AttemptQuestionResponse(question.id(), question.content(), question.options(), null, null, null, order));
+			responseQuestions.add(new AttemptQuestionResponse(attemptAnswerId, question.id(), question.content(), question.options(), null, null, null, order));
 		}
 		return new AttemptResponse(attemptId, "IN_PROGRESS", startedAt, deadlineAt, null, null, null,
 				questions.size(), questions.size() * 60, responseQuestions);
@@ -104,20 +105,31 @@ public class AttemptEngineService {
 		}
 		Set<UUID> seen = new HashSet<>();
 		for (AnswerSelection answer : request.answers()) {
-			if (!seen.add(answer.questionId())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không gửi trùng câu hỏi trong cùng yêu cầu");
+			UUID stableAnswerId = answer.attemptAnswerId() == null ? answer.questionId() : answer.attemptAnswerId();
+			if (stableAnswerId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu định danh câu trả lời");
+			if (!seen.add(stableAnswerId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không gửi trùng câu hỏi trong cùng yêu cầu");
 			try {
-				jdbcTemplate.queryForObject("SELECT question_id FROM attempt_answers WHERE attempt_id = ? AND question_id = ? FOR UPDATE",
-						UUID.class, attemptId, answer.questionId());
+				if (answer.attemptAnswerId() != null) {
+					jdbcTemplate.queryForObject("""
+							SELECT id FROM attempt_answers WHERE attempt_id = ? AND id = ?
+								AND question_id IS NOT DISTINCT FROM ? FOR UPDATE
+							""", UUID.class, attemptId, answer.attemptAnswerId(), answer.questionId());
+				} else {
+					jdbcTemplate.queryForObject("SELECT id FROM attempt_answers WHERE attempt_id = ? AND question_id = ? FOR UPDATE",
+							UUID.class, attemptId, answer.questionId());
+				}
 			} catch (EmptyResultDataAccessException exception) {
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Câu hỏi không thuộc lượt thi này");
 			}
 		}
 		for (AnswerSelection answer : request.answers()) {
+			String whereClause = answer.attemptAnswerId() == null ? "question_id = ?" : "id = ?";
+			UUID answerRef = answer.attemptAnswerId() == null ? answer.questionId() : answer.attemptAnswerId();
 			int updated = jdbcTemplate.update("""
 					UPDATE attempt_answers SET selected_option = ?
-					WHERE attempt_id = ? AND question_id = ?
+					WHERE attempt_id = ? AND %s
 						AND EXISTS (SELECT 1 FROM attempts WHERE id = ? AND status = 'IN_PROGRESS' AND deadline_at > clock_timestamp())
-					""", answer.selectedOption(), attemptId, answer.questionId(), attemptId);
+					""".formatted(whereClause), answer.selectedOption(), attemptId, answerRef, attemptId);
 			if (updated != 1) {
 				Boolean expired = jdbcTemplate.queryForObject("SELECT deadline_at <= clock_timestamp() FROM attempts WHERE id = ?",
 						Boolean.class, attemptId);
@@ -160,10 +172,10 @@ public class AttemptEngineService {
 	private AttemptResponse response(Attempt attempt) {
 		boolean finished = !"IN_PROGRESS".equals(attempt.status());
 		List<AttemptQuestionResponse> questions = jdbcTemplate.query("""
-				SELECT question_id, question_snapshot, options_snapshot::text AS options_json, selected_option,
+				SELECT id AS answer_id, question_id, question_snapshot, options_snapshot::text AS options_json, selected_option,
 					correct_answer_snapshot, explanation_snapshot, order_index
 				FROM attempt_answers WHERE attempt_id = ? ORDER BY order_index
-				""", (rs, row) -> new AttemptQuestionResponse(rs.getObject("question_id", UUID.class),
+		""", (rs, row) -> new AttemptQuestionResponse(rs.getObject("answer_id", UUID.class), rs.getObject("question_id", UUID.class),
 				rs.getString("question_snapshot"), readOptions(rs.getString("options_json")), rs.getString("selected_option"),
 				finished ? rs.getString("correct_answer_snapshot").trim() : null,
 				finished ? rs.getString("explanation_snapshot") : null, rs.getInt("order_index")), attempt.id());

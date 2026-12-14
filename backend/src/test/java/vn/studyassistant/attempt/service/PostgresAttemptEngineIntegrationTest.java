@@ -65,7 +65,7 @@ class PostgresAttemptEngineIntegrationTest {
 		assertThat(started.questions().stream().map(question -> question.questionId()).toList()).containsExactlyElementsOf(storedOrder);
 
 		attemptService.saveAnswers(userId, started.attemptId(), new SaveAnswersRequest(List.of(
-				new AnswerSelection(firstQuestionId, "A"), new AnswerSelection(secondQuestionId, "C"))));
+				new AnswerSelection(firstQuestionId, null, "A"), new AnswerSelection(secondQuestionId, null, "C"))));
 		var restored = attemptService.get(userId, started.attemptId());
 		assertThat(restored.questions()).filteredOn(question -> firstQuestionId.equals(question.questionId())).singleElement()
 				.satisfies(question -> assertThat(question.selectedOption()).isEqualTo("A"));
@@ -85,7 +85,7 @@ class PostgresAttemptEngineIntegrationTest {
 		var repeated = attemptService.submit(userId, started.attemptId());
 		assertThat(repeated.score()).isEqualByComparingTo("10.00");
 		assertThatThrownBy(() -> attemptService.saveAnswers(userId, started.attemptId(),
-				new SaveAnswersRequest(List.of(new AnswerSelection(firstQuestionId, "D")))))
+				new SaveAnswersRequest(List.of(new AnswerSelection(firstQuestionId, null, "D")))))
 				.isInstanceOf(ResponseStatusException.class)
 				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode().value()).isEqualTo(409));
 		assertThat(jdbcTemplate.queryForObject("SELECT score FROM attempts WHERE id = ?", java.math.BigDecimal.class, started.attemptId()))
@@ -96,7 +96,7 @@ class PostgresAttemptEngineIntegrationTest {
 	@Test
 	void expiredAttemptIsAutoGradedAndLateAnswersAreRejected() {
 		var started = attemptService.start(userId, quizId, new StartAttemptRequest(false));
-		attemptService.saveAnswers(userId, started.attemptId(), new SaveAnswersRequest(List.of(new AnswerSelection(firstQuestionId, "A"))));
+		attemptService.saveAnswers(userId, started.attemptId(), new SaveAnswersRequest(List.of(new AnswerSelection(firstQuestionId, null, "A"))));
 		jdbcTemplate.update("UPDATE attempts SET deadline_at = started_at WHERE id = ?", started.attemptId());
 		var timedOut = attemptService.get(userId, started.attemptId());
 		assertThat(timedOut.status()).isEqualTo("TIMEOUT");
@@ -107,7 +107,7 @@ class PostgresAttemptEngineIntegrationTest {
 		var another = attemptService.start(userId, quizId, new StartAttemptRequest(false));
 		jdbcTemplate.update("UPDATE attempts SET deadline_at = started_at WHERE id = ?", another.attemptId());
 		assertThatThrownBy(() -> attemptService.saveAnswers(userId, another.attemptId(),
-				new SaveAnswersRequest(List.of(new AnswerSelection(firstQuestionId, "A")))))
+				new SaveAnswersRequest(List.of(new AnswerSelection(firstQuestionId, null, "A")))))
 				.isInstanceOf(ResponseStatusException.class)
 				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode().value()).isEqualTo(409));
 		assertThat(jdbcTemplate.queryForObject("SELECT status FROM attempts WHERE id = ?", String.class, another.attemptId())).isEqualTo("TIMEOUT");
