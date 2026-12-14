@@ -1,0 +1,202 @@
+package vn.studyassistant.attempt.service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import vn.studyassistant.attempt.dto.AnswerSelection;
+import vn.studyassistant.attempt.dto.AttemptQuestionResponse;
+import vn.studyassistant.attempt.dto.AttemptResponse;
+import vn.studyassistant.attempt.dto.SaveAnswersRequest;
+import vn.studyassistant.attempt.dto.SaveAnswersResponse;
+import vn.studyassistant.attempt.dto.StartAttemptRequest;
+
+@Service
+public class AttemptEngineService {
+	private final JdbcTemplate jdbcTemplate;
+	private final ObjectMapper objectMapper;
+
+	public AttemptEngineService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+		this.jdbcTemplate = jdbcTemplate;
+		this.objectMapper = objectMapper;
+	}
+
+	@Transactional
+	public AttemptResponse start(UUID userId, UUID quizId, StartAttemptRequest request) {
+		Quiz quiz;
+		try {
+			quiz = jdbcTemplate.queryForObject("""
+					SELECT q.id, q.question_count
+					FROM quizzes q JOIN subjects s ON s.id = q.subject_id
+					WHERE q.id = ? AND s.user_id = ? AND s.deleted_at IS NULL AND q.deleted_at IS NULL
+					""", (rs, row) -> new Quiz(rs.getObject("id", UUID.class), rs.getInt("question_count")), quizId, userId);
+		} catch (EmptyResultDataAccessException exception) {
+			throw notFound("Không tìm thấy bộ đề");
+		}
+		List<QuizQuestion> questions = jdbcTemplate.query("""
+				SELECT id, content, options::text AS options_json, correct_answer, explanation
+				FROM questions WHERE quiz_id = ? ORDER BY order_index
+				""", (rs, row) -> new QuizQuestion(rs.getObject("id", UUID.class), rs.getString("content"),
+				readOptions(rs.getString("options_json")), rs.getString("correct_answer").trim(),
+				rs.getString("explanation")), quiz.id());
+		if (questions.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Bộ đề chưa có câu hỏi để làm bài");
+		if (request.shuffleQuestions()) java.util.Collections.shuffle(questions, new java.security.SecureRandom());
+		Instant startedAt = Instant.now();
+		Instant deadlineAt = startedAt.plusSeconds((long) questions.size() * 60);
+		UUID attemptId = UUID.randomUUID();
+		jdbcTemplate.update("""
+				INSERT INTO attempts(id, quiz_id, user_id, status, attempt_type, started_at, deadline_at, total_questions)
+				VALUES (?, ?, ?, 'IN_PROGRESS', 'NORMAL', ?, ?, ?)
+				""", attemptId, quiz.id(), userId, Timestamp.from(startedAt), Timestamp.from(deadlineAt), questions.size());
+		List<AttemptQuestionResponse> responseQuestions = new ArrayList<>();
+		int order = 0;
+		for (QuizQuestion question : questions) {
+			order++;
+			jdbcTemplate.update("""
+					INSERT INTO attempt_answers(attempt_id, question_id, question_snapshot, options_snapshot,
+						correct_answer_snapshot, explanation_snapshot, order_index)
+					VALUES (?, ?, ?, ?::jsonb, ?, ?, ?)
+					""", attemptId, question.id(), question.content(), toJson(question.options()), question.correctAnswer(),
+					question.explanation(), order);
+			responseQuestions.add(new AttemptQuestionResponse(question.id(), question.content(), question.options(), null, null, null, order));
+		}
+		return new AttemptResponse(attemptId, "IN_PROGRESS", startedAt, deadlineAt, null, null, null,
+				questions.size(), questions.size() * 60, responseQuestions);
+	}
+
+	@Transactional
+	public AttemptResponse get(UUID userId, UUID attemptId) {
+		Attempt attempt = findOwnedAttempt(userId, attemptId, true);
+		if ("IN_PROGRESS".equals(attempt.status()) && !Instant.now().isBefore(attempt.deadlineAt())) {
+			grade(attempt, "TIMEOUT", Instant.now());
+			attempt = findOwnedAttempt(userId, attemptId, false);
+		}
+		return response(attempt);
+	}
+
+	@Transactional(noRollbackFor = ResponseStatusException.class)
+	public SaveAnswersResponse saveAnswers(UUID userId, UUID attemptId, SaveAnswersRequest request) {
+		Attempt attempt = findOwnedAttempt(userId, attemptId, true);
+		if (!"IN_PROGRESS".equals(attempt.status())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Lượt thi đã kết thúc, không thể sửa đáp án");
+		Instant now = Instant.now();
+		if (!now.isBefore(attempt.deadlineAt())) {
+			grade(attempt, "TIMEOUT", now);
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Đã quá thời gian làm bài; lượt thi đã được tự động chấm");
+		}
+		Set<UUID> seen = new HashSet<>();
+		for (AnswerSelection answer : request.answers()) {
+			if (!seen.add(answer.questionId())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không gửi trùng câu hỏi trong cùng yêu cầu");
+			try {
+				jdbcTemplate.queryForObject("SELECT question_id FROM attempt_answers WHERE attempt_id = ? AND question_id = ? FOR UPDATE",
+						UUID.class, attemptId, answer.questionId());
+			} catch (EmptyResultDataAccessException exception) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Câu hỏi không thuộc lượt thi này");
+			}
+		}
+		for (AnswerSelection answer : request.answers()) {
+			int updated = jdbcTemplate.update("""
+					UPDATE attempt_answers SET selected_option = ?
+					WHERE attempt_id = ? AND question_id = ?
+						AND EXISTS (SELECT 1 FROM attempts WHERE id = ? AND status = 'IN_PROGRESS' AND deadline_at > clock_timestamp())
+					""", answer.selectedOption(), attemptId, answer.questionId(), attemptId);
+			if (updated != 1) {
+				Boolean expired = jdbcTemplate.queryForObject("SELECT deadline_at <= clock_timestamp() FROM attempts WHERE id = ?",
+						Boolean.class, attemptId);
+				if (Boolean.TRUE.equals(expired)) {
+					grade(attempt, "TIMEOUT", Instant.now());
+					throw new ResponseStatusException(HttpStatus.CONFLICT, "Đã quá thời gian làm bài; lượt thi đã được tự động chấm");
+				}
+				throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể lưu câu trả lời cho lượt thi này");
+			}
+		}
+		return new SaveAnswersResponse(attemptId, true, now);
+	}
+
+	@Transactional
+	public AttemptResponse submit(UUID userId, UUID attemptId) {
+		Attempt attempt = findOwnedAttempt(userId, attemptId, true);
+		if ("IN_PROGRESS".equals(attempt.status())) {
+			Instant now = Instant.now();
+			grade(attempt, now.isBefore(attempt.deadlineAt()) ? "COMPLETED" : "TIMEOUT", now);
+			attempt = findOwnedAttempt(userId, attemptId, false);
+		}
+		return response(attempt);
+	}
+
+	private void grade(Attempt attempt, String terminalStatus, Instant now) {
+		int correct = jdbcTemplate.queryForObject("""
+				SELECT count(*) FROM attempt_answers
+				WHERE attempt_id = ? AND selected_option = correct_answer_snapshot
+				""", Integer.class, attempt.id());
+		BigDecimal score = BigDecimal.valueOf(correct).multiply(BigDecimal.TEN)
+				.divide(BigDecimal.valueOf(attempt.totalQuestions()), 2, RoundingMode.HALF_UP);
+		Instant completedAt = now.isAfter(attempt.deadlineAt()) ? attempt.deadlineAt() : now;
+		int duration = (int) Math.max(0, Duration.between(attempt.startedAt(), completedAt).toSeconds());
+		jdbcTemplate.update("""
+				UPDATE attempts SET status = ?, completed_at = ?, score = ?, correct_count = ?, duration_seconds = ?
+				WHERE id = ? AND status = 'IN_PROGRESS'
+				""", terminalStatus, Timestamp.from(completedAt), score, correct, duration, attempt.id());
+	}
+
+	private AttemptResponse response(Attempt attempt) {
+		boolean finished = !"IN_PROGRESS".equals(attempt.status());
+		List<AttemptQuestionResponse> questions = jdbcTemplate.query("""
+				SELECT question_id, question_snapshot, options_snapshot::text AS options_json, selected_option,
+					correct_answer_snapshot, explanation_snapshot, order_index
+				FROM attempt_answers WHERE attempt_id = ? ORDER BY order_index
+				""", (rs, row) -> new AttemptQuestionResponse(rs.getObject("question_id", UUID.class),
+				rs.getString("question_snapshot"), readOptions(rs.getString("options_json")), rs.getString("selected_option"),
+				finished ? rs.getString("correct_answer_snapshot").trim() : null,
+				finished ? rs.getString("explanation_snapshot") : null, rs.getInt("order_index")), attempt.id());
+		return new AttemptResponse(attempt.id(), attempt.status(), attempt.startedAt(), attempt.deadlineAt(), attempt.completedAt(),
+				attempt.score(), attempt.correctCount(), attempt.totalQuestions(), attempt.durationSeconds(), questions);
+	}
+
+	private Attempt findOwnedAttempt(UUID userId, UUID attemptId, boolean lock) {
+		try {
+			return jdbcTemplate.queryForObject("""
+					SELECT id, status, started_at, deadline_at, completed_at, score, correct_count, total_questions, duration_seconds
+					FROM attempts WHERE id = ? AND user_id = ?
+					""" + (lock ? " FOR UPDATE" : ""), (rs, row) -> new Attempt(rs.getObject("id", UUID.class),
+					rs.getString("status"), rs.getTimestamp("started_at").toInstant(), rs.getTimestamp("deadline_at").toInstant(),
+					rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(),
+					rs.getBigDecimal("score"), (Integer) rs.getObject("correct_count"), rs.getInt("total_questions"),
+					(Integer) rs.getObject("duration_seconds")), attemptId, userId);
+		} catch (EmptyResultDataAccessException exception) {
+			throw notFound("Không tìm thấy lượt thi");
+		}
+	}
+
+	private Map<String, String> readOptions(String json) {
+		try { return objectMapper.readValue(json, new TypeReference<>() { }); }
+		catch (JsonProcessingException exception) { throw new IllegalStateException("Không thể đọc snapshot lựa chọn", exception); }
+	}
+	private String toJson(Map<String, String> options) {
+		try { return objectMapper.writeValueAsString(options); }
+		catch (JsonProcessingException exception) { throw new IllegalStateException("Không thể lưu snapshot lựa chọn", exception); }
+	}
+	private ResponseStatusException notFound(String message) { return new ResponseStatusException(HttpStatus.NOT_FOUND, message); }
+	private record Quiz(UUID id, int questionCount) { }
+	private record QuizQuestion(UUID id, String content, Map<String, String> options, String correctAnswer, String explanation) { }
+	private record Attempt(UUID id, String status, Instant startedAt, Instant deadlineAt, Instant completedAt,
+			BigDecimal score, Integer correctCount, int totalQuestions, Integer durationSeconds) { }
+}
