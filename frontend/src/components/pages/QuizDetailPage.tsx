@@ -6,9 +6,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { fetchQuiz, updateQuiz, deleteQuiz } from "@/lib/quiz-api";
+import { fetchQuiz, updateQuiz, deleteQuiz, updateQuestion, deleteQuestion } from "@/lib/quiz-api";
 import { extractApiError } from "@/lib/api-client";
-import type { QuizDetail, QuizDifficulty, QuizQuestion } from "@/types/quiz";
+import type { QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
 import { isDifficulty } from "@/components/pages/QuizGenerationComponents";
 
 const difficultyLabels: Record<QuizDifficulty, string> = {
@@ -31,6 +31,11 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [questionToEdit, setQuestionToEdit] = useState<QuizQuestion | null>(null);
+  const [questionToDelete, setQuestionToDelete] = useState<QuizQuestion | null>(null);
+  const [questionBusy, setQuestionBusy] = useState(false);
+  const [questionError, setQuestionError] = useState("");
+  const [questionDraft, setQuestionDraft] = useState<QuizQuestionUpdatePayload | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,6 +90,44 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
     }
   }
 
+  function editQuestion(question: QuizQuestion) {
+    setQuestionError("");
+    setQuestionDraft({ question_text: question.question_text, options: { ...question.options }, correct_answer: question.correct_answer, explanation: question.explanation, source_reference: question.source_reference });
+    setQuestionToEdit(question);
+  }
+
+  async function saveQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!questionToEdit || !questionDraft || !quiz) return;
+    setQuestionBusy(true);
+    setQuestionError("");
+    try {
+      const updated = await updateQuestion(questionToEdit.id, questionDraft);
+      setQuiz({ ...quiz, questions: quiz.questions.map((item) => item.id === updated.id ? updated : item) });
+      setQuestionToEdit(null);
+    } catch (cause) {
+      setQuestionError(extractApiError(cause).message);
+    } finally {
+      setQuestionBusy(false);
+    }
+  }
+
+  async function confirmQuestionDelete(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    if (!questionToDelete || !quiz) return;
+    setQuestionBusy(true);
+    setQuestionError("");
+    try {
+      await deleteQuestion(questionToDelete.id);
+      setQuiz({ ...quiz, questionCount: quiz.questionCount - 1, questions: quiz.questions.filter((item) => item.id !== questionToDelete.id) });
+      setQuestionToDelete(null);
+    } catch (cause) {
+      setQuestionError(extractApiError(cause).message);
+    } finally {
+      setQuestionBusy(false);
+    }
+  }
+
   return (
     <PageLayout
       title={quiz?.title ?? "Chi tiết bộ đề"}
@@ -122,7 +165,7 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
           </SectionCard>
           <SectionCard>
             <PageTitle detail={<span className="text-xs text-muted-foreground">{quiz.questions.length} câu hỏi</span>}>Câu hỏi, đáp án và giải thích</PageTitle>
-            {quiz.questions.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Bộ đề chưa có câu hỏi.</p> : <div className="space-y-4">{quiz.questions.map((question) => <QuestionCard key={question.id} question={question} />)}</div>}
+            {quiz.questions.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">Bộ đề chưa có câu hỏi.</p> : <div className="space-y-4">{quiz.questions.map((question) => <QuestionCard key={question.id} question={question} onEdit={() => editQuestion(question)} onDelete={() => { setQuestionError(""); setQuestionToDelete(question); }} />)}</div>}
           </SectionCard>
         </>
       ) : null}
@@ -176,14 +219,36 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={questionToEdit !== null} onOpenChange={(open) => { if (!open && !questionBusy) setQuestionToEdit(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>Sửa câu hỏi</DialogTitle><DialogDescription>Nội dung đã chụp trong các lượt thi trước được giữ nguyên.</DialogDescription></DialogHeader>
+          {questionDraft && <form onSubmit={(event) => void saveQuestion(event)} className="space-y-4">
+            <label className="block space-y-2 text-sm font-medium text-ink">Nội dung câu hỏi<textarea required maxLength={10000} className={textareaClass} value={questionDraft.question_text} onChange={(event) => setQuestionDraft({ ...questionDraft, question_text: event.target.value })} /></label>
+            <div className="grid gap-3 sm:grid-cols-2">{(["A", "B", "C", "D"] as const).map((key) => <label key={key} className="block space-y-2 text-sm font-medium text-ink">Lựa chọn {key}<Input required maxLength={2000} value={questionDraft.options[key]} onChange={(event) => setQuestionDraft({ ...questionDraft, options: { ...questionDraft.options, [key]: event.target.value } })} /></label>)}</div>
+            <label className="block space-y-2 text-sm font-medium text-ink">Đáp án đúng<select className={selectClass} value={questionDraft.correct_answer} onChange={(event) => { if (isAnswerOption(event.target.value)) setQuestionDraft({ ...questionDraft, correct_answer: event.target.value }); }}><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option></select></label>
+            <label className="block space-y-2 text-sm font-medium text-ink">Giải thích<textarea required maxLength={10000} className={textareaClass} value={questionDraft.explanation} onChange={(event) => setQuestionDraft({ ...questionDraft, explanation: event.target.value })} /></label>
+            <label className="block space-y-2 text-sm font-medium text-ink">Tham chiếu nguồn<Input maxLength={2000} value={questionDraft.source_reference ?? ""} onChange={(event) => setQuestionDraft({ ...questionDraft, source_reference: event.target.value || null })} /></label>
+            {questionError && <p role="alert" className="text-sm text-destructive">{questionError}</p>}
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setQuestionToEdit(null)} disabled={questionBusy}>Hủy</Button><Button type="submit" disabled={questionBusy || !questionDraft.question_text.trim() || !questionDraft.explanation.trim() || (["A", "B", "C", "D"] as const).some((key) => !questionDraft.options[key].trim())}>{questionBusy ? <LoaderCircle className="animate-spin" /> : <Check />}Lưu câu hỏi</Button></DialogFooter>
+          </form>}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={questionToDelete !== null} onOpenChange={(open) => { if (!open && !questionBusy) setQuestionToDelete(null); }}>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Xóa câu hỏi này?</AlertDialogTitle><AlertDialogDescription>Các lượt thi cũ vẫn giữ nguyên nội dung và đáp án đã chụp. Bộ đề phải còn ít nhất một câu hỏi.</AlertDialogDescription></AlertDialogHeader>
+          {questionError && <p role="alert" className="text-sm text-destructive">{questionError}</p>}
+          <AlertDialogFooter><AlertDialogCancel disabled={questionBusy}>Hủy</AlertDialogCancel><AlertDialogAction asChild><Button variant="destructive" disabled={questionBusy} onClick={(event) => void confirmQuestionDelete(event)}>{questionBusy ? <LoaderCircle className="animate-spin" /> : <Trash2 />}Xóa câu hỏi</Button></AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageLayout>
   );
 }
 
-function QuestionCard({ question }: { question: QuizQuestion }) {
+function QuestionCard({ question, onEdit, onDelete }: { question: QuizQuestion; onEdit: () => void; onDelete: () => void }) {
   return (
     <article className="rounded-2xl border p-4 sm:p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Câu {question.order_index}</p>
+      <div className="flex items-center justify-between gap-2"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Câu {question.order_index}</p><div className="flex gap-1"><Button variant="ghost" size="sm" onClick={onEdit}><Pencil /> Sửa</Button><Button variant="ghost" size="sm" className="text-destructive" onClick={onDelete}><Trash2 /> Xóa</Button></div></div>
       <h3 className="mt-2 font-medium leading-6 text-ink">{question.question_text}</h3>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {(["A", "B", "C", "D"] as const).map((key) => {
@@ -205,3 +270,7 @@ function QuestionCard({ question }: { question: QuizQuestion }) {
 }
 
 const selectClass = "w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-ink shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+const textareaClass = "min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-ink shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+function isAnswerOption(value: string): value is QuizQuestion["correct_answer"] {
+  return value === "A" || value === "B" || value === "C" || value === "D";
+}
