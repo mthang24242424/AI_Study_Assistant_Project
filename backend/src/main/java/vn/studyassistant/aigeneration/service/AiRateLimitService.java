@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ public class AiRateLimitService {
 	private final JdbcTemplate jdbcTemplate;
 	private final Clock clock;
 
+	@Autowired
 	public AiRateLimitService(JdbcTemplate jdbcTemplate) {
 		this(jdbcTemplate, Clock.systemUTC());
 	}

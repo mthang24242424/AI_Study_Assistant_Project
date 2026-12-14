@@ -10,13 +10,20 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Optional;
 
+import vn.studyassistant.aigeneration.dto.QuizPreviewResponse;
 import vn.studyassistant.aigeneration.dto.GenerateQuizRequest;
+import vn.studyassistant.subject.entity.Subject;
+import vn.studyassistant.subject.repository.SubjectRepository;
 
 class QuizGenerationServiceTest {
 	private AiRateLimitService rateLimit;
 	private PromptBuilder promptBuilder;
 	private GeminiClient client;
+	private QuizPreviewService previewService;
+	private SubjectRepository subjectRepository;
 	private QuizGenerationService service;
 	private final UUID userId = UUID.randomUUID();
 
@@ -25,12 +32,15 @@ class QuizGenerationServiceTest {
 		rateLimit = mock(AiRateLimitService.class);
 		promptBuilder = new PromptBuilder();
 		client = mock(GeminiClient.class);
-		service = new QuizGenerationService(rateLimit, promptBuilder, client);
+		previewService = mock(QuizPreviewService.class);
+		subjectRepository = mock(SubjectRepository.class);
+		service = new QuizGenerationService(rateLimit, promptBuilder, client, new AIResponseParser(new ObjectMapper()),
+				new AIResponseValidator(), previewService, subjectRepository);
 	}
 
 	@Test
 	void rejectsTextUnderMinimumBeforeRateLimitOrProviderCall() {
-		GenerateQuizRequest request = new GenerateQuizRequest("x".repeat(149), 5, GenerateQuizRequest.Difficulty.EASY);
+		GenerateQuizRequest request = request("x".repeat(149));
 
 		assertThatThrownBy(() -> service.generate(userId, request)).isInstanceOf(InvalidSourceLengthException.class);
 		verify(rateLimit, never()).acquire(userId);
@@ -39,8 +49,15 @@ class QuizGenerationServiceTest {
 
 	@Test
 	void acceptsMinimumLengthAndCallsProviderAfterRateLimit() {
-		GenerateQuizRequest request = new GenerateQuizRequest("x".repeat(150), 5, GenerateQuizRequest.Difficulty.EASY);
-		when(client.generate(org.mockito.ArgumentMatchers.any())).thenReturn("{\"questions\":[]}");
+		GenerateQuizRequest request = request("x".repeat(150));
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Môn", null)));
+		when(client.generate(org.mockito.ArgumentMatchers.any())).thenReturn("""
+				{"questions":[{"question_text":"Câu hỏi?","options":{"A":"a","B":"b","C":"c","D":"d"},"correct_answer":"A","explanation":"Vì A","source_reference":""}]}
+				""");
+		when(previewService.create(org.mockito.ArgumentMatchers.eq(userId), org.mockito.ArgumentMatchers.eq(request.subjectId()),
+				org.mockito.ArgumentMatchers.eq("EASY"), org.mockito.ArgumentMatchers.anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), java.time.Instant.now(), java.util.List.of()));
 
 		service.generate(userId, request);
 
@@ -51,8 +68,43 @@ class QuizGenerationServiceTest {
 
 	@Test
 	void rejectsTextOverMaximum() {
-		GenerateQuizRequest request = new GenerateQuizRequest("x".repeat(15_001), 5, GenerateQuizRequest.Difficulty.EASY);
+		GenerateQuizRequest request = request("x".repeat(15_001));
 		assertThatThrownBy(() -> service.generate(userId, request)).isInstanceOf(InvalidSourceLengthException.class);
 		verify(rateLimit, never()).acquire(userId);
+	}
+
+	@Test
+	void retriesMalformedAIJsonAtMostOnceAndPersistsOnlyValidPreview() {
+		GenerateQuizRequest request = request("x".repeat(150));
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Môn", null)));
+		when(client.generate(org.mockito.ArgumentMatchers.any())).thenReturn("not json", "{\"questions\":[{\"question_text\":\"Q\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"correct_answer\":\"A\",\"explanation\":\"e\"}]}");
+		when(previewService.create(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), java.time.Instant.now(), java.util.List.of()));
+
+		service.generate(userId, request);
+
+		verify(client, org.mockito.Mockito.times(2)).generate(org.mockito.ArgumentMatchers.any());
+		verify(previewService).create(org.mockito.ArgumentMatchers.eq(userId), org.mockito.ArgumentMatchers.eq(request.subjectId()),
+				org.mockito.ArgumentMatchers.eq("EASY"), org.mockito.ArgumentMatchers.anyList());
+	}
+
+	@Test
+	void stopsAfterOneRetryAndDoesNotCreatePreviewWhenBothResponsesAreInvalid() {
+		GenerateQuizRequest request = request("x".repeat(150));
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Môn", null)));
+		when(client.generate(org.mockito.ArgumentMatchers.any())).thenReturn("bad json", "{\"questions\":[]}");
+
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.generate(userId, request))
+				.isInstanceOf(InvalidAIResponseException.class);
+		verify(client, org.mockito.Mockito.times(2)).generate(org.mockito.ArgumentMatchers.any());
+		verify(previewService, never()).create(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList());
+	}
+
+	private GenerateQuizRequest request(String text) {
+		return new GenerateQuizRequest(UUID.randomUUID(), text, 5, GenerateQuizRequest.Difficulty.EASY);
 	}
 }

@@ -124,7 +124,7 @@ npm run build
 | Auth (đăng ký / đăng nhập / JWT cookie / CSRF, bảo vệ route, hồ sơ, đăng xuất) | ✅ Hoàn thiện frontend và backend; bootstrap `/me`, CSRF cookie/header, báo lỗi form và cập nhật họ tên |
 | Subject CRUD (soft-delete) | ✅ CRUD API và frontend tìm kiếm/tạo/sửa/xóa; ownership theo user hiện tại; soft delete Subject/Quiz cùng transaction, giữ Attempt/snapshot |
 | Document upload & trích xuất PDF/TXT | ✅ Lưu file UUID trong `UPLOAD_DIR`, giới hạn 10 MB, kiểm tra MIME/nội dung/đuôi file, PDFBox + UTF-8, API ownership; trang chi tiết môn học có upload/xem/xóa và kiểm thử |
-| AI generation — Gemini API, prompt tách biệt, kiểm tra 150–15.000 ký tự và rate limit 30 giây/15 lần/ngày | 🔧 Đã tích hợp gọi Gemini; parse/validate response và preview tạm chưa hoàn thiện |
+| AI generation — Gemini API, prompt tách biệt, kiểm tra 150–15.000 ký tự, rate limit, parse/validate JSON, retry một lần và preview có ownership/expiry | ✅ Backend lưu/xác nhận preview trong PostgreSQL; frontend cấu hình nguồn, xem và sửa câu hỏi trước khi lưu |
 | Quiz CRUD (soft-delete) | 🔧 Có cấu trúc module |
 | Attempt — làm bài & chấm điểm | 🔧 Có cấu trúc module |
 | Review snapshot (ôn tập câu sai) | 🔧 Có cấu trúc module |
