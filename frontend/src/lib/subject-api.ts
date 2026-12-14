@@ -8,6 +8,11 @@ export async function fetchSubjects(search = ""): Promise<Subject[]> {
   return response.data;
 }
 
+export async function fetchSubject(id: string): Promise<Subject> {
+  const response = await apiClient.get<Subject>(`/subjects/${id}`);
+  return response.data;
+}
+
 export async function createSubject(payload: SubjectPayload): Promise<Subject> {
   const response = await apiClient.post<Subject>("/subjects", payload);
   return response.data;
