@@ -29,6 +29,8 @@ import jakarta.validation.ConstraintViolationException;
 import vn.studyassistant.auth.service.EmailAlreadyExistsException;
 import vn.studyassistant.auth.service.InvalidPasswordException;
 import vn.studyassistant.document.service.DocumentUploadException;
+import vn.studyassistant.aigeneration.service.GeminiException;
+import vn.studyassistant.aigeneration.service.InvalidSourceLengthException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -105,6 +107,24 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(DocumentUploadException.class)
 	ResponseEntity<ApiErrorResponse> handleDocumentUpload(DocumentUploadException exception) {
 		return error(exception.getStatus(), exception.getCode(), exception.getMessage());
+	}
+
+	@ExceptionHandler(GeminiException.class)
+	ResponseEntity<?> handleGeminiException(GeminiException exception) {
+		if (exception.getRetryAt() != null) {
+			long retrySeconds = Math.max(1, java.time.Duration.between(Instant.now(), exception.getRetryAt()).toSeconds());
+			return ResponseEntity.status(exception.getStatus())
+					.header(org.springframework.http.HttpHeaders.RETRY_AFTER, Long.toString(retrySeconds))
+					.body(new RateLimitErrorResponse(Instant.now(), exception.getStatus().value(), "AI_RATE_LIMITED",
+							exception.getMessage(), exception.getRetryAt()));
+		}
+		return error(exception.getStatus(), "AI_PROVIDER_ERROR", exception.getMessage());
+	}
+
+	@ExceptionHandler(InvalidSourceLengthException.class)
+	ResponseEntity<ApiErrorResponse> handleInvalidSourceLength(InvalidSourceLengthException exception) {
+		return error(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_LENGTH", exception.getMessage(),
+				Map.of("sourceText", "Độ dài hiện tại: " + exception.getActualLength() + " ký tự; yêu cầu từ 150 đến 15.000"));
 	}
 
 	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
