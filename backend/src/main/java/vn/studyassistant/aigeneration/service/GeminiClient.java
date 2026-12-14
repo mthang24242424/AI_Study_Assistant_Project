@@ -27,7 +27,6 @@ public class GeminiClient {
 	private final URI endpoint;
 
 	public GeminiClient(
-			RestClient.Builder builder,
 			ObjectMapper objectMapper,
 			@Value("${app.gemini.api-key:}") String apiKey,
 			@Value("${app.gemini.model:gemini-2.5-flash}") String model,
@@ -36,7 +35,7 @@ public class GeminiClient {
 		JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
 				HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
 		requestFactory.setReadTimeout(timeout);
-		this.client = builder.requestFactory(requestFactory).build();
+		this.client = RestClient.builder().requestFactory(requestFactory).build();
 		this.objectMapper = objectMapper;
 		this.apiKey = apiKey;
 		this.endpoint = URI.create(baseUrl + "/models/" + model + ":generateContent");

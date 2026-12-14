@@ -1,6 +1,7 @@
 package vn.studyassistant.aigeneration.service;
 
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,7 +51,7 @@ public class QuizPreviewService {
 			jdbcTemplate.update("""
 					INSERT INTO ai_generation_previews(id, user_id, subject_id, validated_payload, expires_at, created_at)
 					VALUES (?, ?, ?, CAST(? AS jsonb), ?, ?)
-					""", previewId, userId, subjectId, payload, expiresAt, createdAt);
+				""", previewId, userId, subjectId, payload, Timestamp.from(expiresAt), Timestamp.from(createdAt));
 		} catch (Exception exception) {
 			throw new IllegalStateException("Không thể lưu bản xem trước", exception);
 		}
@@ -83,7 +84,7 @@ public class QuizPreviewService {
 		jdbcTemplate.update("""
 				INSERT INTO quizzes(id, subject_id, title, difficulty, question_count, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
-				""", quizId, subjectId, request.title().strip(), request.difficulty().name(), edited.size(), now, now);
+				""", quizId, subjectId, request.title().strip(), request.difficulty().name(), edited.size(), Timestamp.from(now), Timestamp.from(now));
 		for (int index = 0; index < edited.size(); index++) {
 			GeneratedQuestion question = edited.get(index);
 			try {
@@ -92,12 +93,12 @@ public class QuizPreviewService {
 						VALUES (?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
 						""", UUID.randomUUID(), quizId, question.questionText().strip(),
 						objectMapper.writeValueAsString(question.options()), question.correctAnswer().trim(),
-						question.explanation().strip(), normalizeReference(question.sourceReference()), index + 1, now, now);
+						question.explanation().strip(), normalizeReference(question.sourceReference()), index + 1, Timestamp.from(now), Timestamp.from(now));
 			} catch (Exception exception) {
 				throw new IllegalStateException("Không thể lưu câu hỏi đã xác nhận", exception);
 			}
 		}
-		int updated = jdbcTemplate.update("UPDATE ai_generation_previews SET used_at = ? WHERE id = ? AND used_at IS NULL", now, request.previewId());
+		int updated = jdbcTemplate.update("UPDATE ai_generation_previews SET used_at = ? WHERE id = ? AND used_at IS NULL", Timestamp.from(now), request.previewId());
 		if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "Bản xem trước đã được sử dụng");
 		return new QuizResponse(quizId, subjectId, request.title().strip(), request.difficulty().name(), edited.size(), edited, now);
 	}
