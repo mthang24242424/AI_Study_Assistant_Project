@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 public record AttemptQuestionResponse(
+		@JsonProperty("attempt_answer_id") UUID attemptAnswerId,
 		@JsonProperty("question_id") UUID questionId,
 		@JsonProperty("question_text") String questionText,
 		Map<String, String> options,

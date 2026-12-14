@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from "react";
-import { ArrowLeft, BookOpen, Check, Clock3, LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Clock3, GraduationCap, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, PageTitle, SectionCard, StatCard } from "@/components/layout/PageLayout";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -10,6 +10,7 @@ import { fetchQuiz, updateQuiz, deleteQuiz, updateQuestion, deleteQuestion } fro
 import { extractApiError } from "@/lib/api-client";
 import type { QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
 import { isDifficulty } from "@/components/pages/QuizGenerationComponents";
+import { startAttempt } from "@/lib/attempt-api";
 
 const difficultyLabels: Record<QuizDifficulty, string> = {
   EASY: "Dễ",
@@ -36,6 +37,8 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
   const [questionBusy, setQuestionBusy] = useState(false);
   const [questionError, setQuestionError] = useState("");
   const [questionDraft, setQuestionDraft] = useState<QuizQuestionUpdatePayload | null>(null);
+  const [startBusy, setStartBusy] = useState(false);
+  const [startError, setStartError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,6 +76,20 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
       setEditError(extractApiError(cause).message);
     } finally {
       setEditBusy(false);
+    }
+  }
+
+  async function beginAttempt() {
+    if (!quiz) return;
+    setStartBusy(true);
+    setStartError("");
+    try {
+      const attempt = await startAttempt(quiz.id);
+      await navigate({ to: "/exam/$attemptId", params: { attemptId: attempt.attempt_id } });
+    } catch (cause) {
+      setStartError(extractApiError(cause).message);
+    } finally {
+      setStartBusy(false);
     }
   }
 
@@ -153,6 +170,7 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
           <SectionCard>
             <PageTitle detail={
               <div className="flex gap-2">
+                <Button onClick={() => void beginAttempt()} disabled={startBusy || quiz.questions.length === 0}>{startBusy ? <LoaderCircle className="animate-spin" /> : <GraduationCap />} Làm bài</Button>
                 <Button variant="outline" onClick={openEdit}><Pencil /> Sửa đề</Button>
                 <Button variant="destructive" onClick={() => { setDeleteError(""); setDeleteOpen(true); }}><Trash2 /> Xóa đề</Button>
               </div>
@@ -162,6 +180,7 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
               <div><dt className="text-xs text-muted-foreground">Độ khó</dt><dd className="mt-1 font-medium text-ink">{difficultyLabels[quiz.difficulty]}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Ngày tạo</dt><dd className="mt-1 font-medium text-ink">{new Date(quiz.createdAt).toLocaleString("vi-VN")}</dd></div>
             </dl>
+            {startError && <p role="alert" className="mt-4 text-sm text-destructive">{startError}</p>}
           </SectionCard>
           <SectionCard>
             <PageTitle detail={<span className="text-xs text-muted-foreground">{quiz.questions.length} câu hỏi</span>}>Câu hỏi, đáp án và giải thích</PageTitle>
