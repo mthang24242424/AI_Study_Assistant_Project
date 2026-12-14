@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/api-client";
-import type { QuizDetail, QuizPage, QuizUpdatePayload } from "@/types/quiz";
+import type { QuizDetail, QuizPage, QuizQuestion, QuizQuestionUpdatePayload, QuizUpdatePayload } from "@/types/quiz";
 
 export async function fetchSubjectQuizzes(
   subjectId: string,
@@ -28,4 +28,13 @@ export async function updateQuiz(
 
 export async function deleteQuiz(id: string): Promise<void> {
   await apiClient.delete("/quizzes/" + id);
+}
+
+export async function updateQuestion(id: string, payload: QuizQuestionUpdatePayload): Promise<QuizQuestion> {
+  const response = await apiClient.put<QuizQuestion>("/questions/" + id, payload);
+  return response.data;
+}
+
+export async function deleteQuestion(id: string): Promise<void> {
+  await apiClient.delete("/questions/" + id);
 }

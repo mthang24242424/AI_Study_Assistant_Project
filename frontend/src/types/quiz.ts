@@ -39,3 +39,5 @@ export interface QuizUpdatePayload {
   title: string;
   difficulty: QuizDifficulty;
 }
+
+export type QuizQuestionUpdatePayload = Omit<QuizQuestion, "id" | "order_index">;
