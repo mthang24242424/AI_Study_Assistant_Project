@@ -21,12 +21,14 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import vn.studyassistant.auth.service.EmailAlreadyExistsException;
 import vn.studyassistant.auth.service.InvalidPasswordException;
+import vn.studyassistant.document.service.DocumentUploadException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -93,6 +95,16 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(MaxUploadSizeExceededException.class)
 	ResponseEntity<ApiErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
 		return error(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "File vượt quá dung lượng cho phép");
+	}
+
+	@ExceptionHandler(MissingServletRequestPartException.class)
+	ResponseEntity<ApiErrorResponse> handleMissingUploadPart(MissingServletRequestPartException exception) {
+		return error(HttpStatus.BAD_REQUEST, "MISSING_FILE", "Vui lòng đính kèm tệp cần tải lên");
+	}
+
+	@ExceptionHandler(DocumentUploadException.class)
+	ResponseEntity<ApiErrorResponse> handleDocumentUpload(DocumentUploadException exception) {
+		return error(exception.getStatus(), exception.getCode(), exception.getMessage());
 	}
 
 	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)

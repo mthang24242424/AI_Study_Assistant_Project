@@ -123,7 +123,7 @@ npm run build
 | Schema DB (Flyway V1) — users, subjects, documents, quizzes, questions, attempts, review_snapshots, ai_previews | ✅ Xong |
 | Auth (đăng ký / đăng nhập / JWT cookie / CSRF, bảo vệ route, hồ sơ, đăng xuất) | ✅ Hoàn thiện frontend và backend; bootstrap `/me`, CSRF cookie/header, báo lỗi form và cập nhật họ tên |
 | Subject CRUD (soft-delete) | ✅ CRUD API và frontend tìm kiếm/tạo/sửa/xóa; ownership theo user hiện tại; soft delete Subject/Quiz cùng transaction, giữ Attempt/snapshot |
-| Document upload & trích xuất PDF/TXT | 🔧 Có cấu trúc module |
+| Document upload & trích xuất PDF/TXT | ✅ Lưu file UUID trong `UPLOAD_DIR`, giới hạn 10 MB, kiểm tra MIME/nội dung/đuôi file, PDFBox + UTF-8, API có ownership và dọn file an toàn |
 | AI generation — gọi Gemini, validate, preview tạm | 🔧 Có cấu trúc module |
 | Quiz CRUD (soft-delete) | 🔧 Có cấu trúc module |
 | Attempt — làm bài & chấm điểm | 🔧 Có cấu trúc module |
