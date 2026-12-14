@@ -1,0 +1,38 @@
+export type QuizDifficulty = "EASY" | "MEDIUM" | "HARD";
+
+export interface GeneratedQuestion {
+  question_text: string;
+  options: Record<"A" | "B" | "C" | "D", string>;
+  correct_answer: "A" | "B" | "C" | "D";
+  explanation: string;
+  source_reference: string | null;
+}
+
+export interface GenerateQuizPayload {
+  subjectId: string;
+  sourceText: string;
+  numberOfQuestions: 5 | 10 | 15;
+  difficulty: QuizDifficulty;
+}
+
+export interface QuizPreview {
+  previewId: string;
+  expiresAt: string;
+  questions: GeneratedQuestion[];
+}
+
+export interface ConfirmQuizPayload {
+  previewId: string;
+  title: string;
+  difficulty: QuizDifficulty;
+  questions: GeneratedQuestion[];
+}
+
+export interface SavedQuiz {
+  id: string;
+  subjectId: string;
+  title: string;
+  difficulty: QuizDifficulty;
+  questionCount: number;
+  createdAt: string;
+}
