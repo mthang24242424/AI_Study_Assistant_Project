@@ -1,5 +1,7 @@
-import axios, {
+import {
   AxiosHeaders,
+  create,
+  isAxiosError,
   type AxiosError,
   type InternalAxiosRequestConfig,
 } from "axios";
@@ -20,7 +22,7 @@ let csrfPromise: Promise<string | null> | null = null;
 let cachedCsrfToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 
-export const apiClient = axios.create({
+export const apiClient = create({
   baseURL: "/api",
   withCredentials: true,
   headers: {
@@ -147,7 +149,7 @@ function normalizeFieldErrors(
 }
 
 export function extractApiError(error: unknown): ParsedApiError {
-  if (!axios.isAxiosError<ApiErrorResponse>(error)) {
+  if (!isAxiosError<ApiErrorResponse>(error)) {
     return {
       status: null,
       code: null,

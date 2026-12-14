@@ -1,4 +1,4 @@
-import { Bell, BookOpen, Check, Globe2, LockKeyhole, Mail, Palette, UserRound } from "lucide-react";
+import { Bell, BookOpen, Check, Globe2, LockKeyhole, Palette, UserRound } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
@@ -9,7 +9,7 @@ export function SettingsPage() {
   return (
     <PageLayout title="Settings" description="Manage your profile and study preferences.">
       <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)]"><nav className="flex gap-2 overflow-auto xl:flex-col"><a href="#profile" className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-medium text-primary"><UserRound className="size-4" /> Profile</a><a href="#preferences" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><Palette className="size-4" /> Preferences</a><a href="#notifications" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><Bell className="size-4" /> Notifications</a><a href="#security" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><LockKeyhole className="size-4" /> Security</a></nav>
-        <div className="space-y-5"><SectionCard id="profile"><div className="mb-5"><h2 className="font-semibold text-ink">Profile information</h2><p className="mt-1 text-sm text-muted-foreground">Your account details and public profile.</p></div><div className="flex items-center gap-4 border-b pb-5"><span className="grid size-16 place-items-center rounded-full bg-primary text-lg font-semibold text-primary-foreground">AS</span><div><p className="font-semibold text-ink">Profile photo</p><p className="mt-1 text-xs text-muted-foreground">PNG or JPG, up to 2 MB</p></div><button type="button" className="ml-auto rounded-xl border px-3 py-2 text-xs font-medium text-ink">Change photo</button></div><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium text-ink">Full name<input className="mt-2 w-full rounded-xl border bg-card px-3 py-3 text-sm font-normal" defaultValue="Archie Schmidt" /></label><label className="text-sm font-medium text-ink">Email address<div className="mt-2 flex items-center gap-2 rounded-xl border px-3 py-3"><Mail className="size-4 text-muted-foreground" /><input className="w-full bg-transparent text-sm font-normal outline-hidden" defaultValue="archie.schmidt@example.com" /></div></label><label className="text-sm font-medium text-ink">Role<input className="mt-2 w-full rounded-xl border bg-card px-3 py-3 text-sm font-normal" defaultValue="Computer Science Student" /></label><label className="text-sm font-medium text-ink">Timezone<select className="mt-2 w-full rounded-xl border bg-card px-3 py-3 text-sm font-normal"><option>Asia / Ho Chi Minh City</option><option>UTC</option></select></label></div><div className="mt-5 flex justify-end"><button type="button" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Save changes</button></div></SectionCard>
+        <div className="space-y-5"><ProfileSection />
           <SectionCard id="preferences"><h2 className="font-semibold text-ink">Study preferences</h2><p className="mt-1 text-sm text-muted-foreground">A few defaults for your learning space.</p><div className="mt-4 divide-y divide-border">{[{ title: "Weekly study goal", sub: "Hours you would like to study each week", value: "12 hours" }, { title: "Default quiz length", sub: "Starting question count for new quizzes", value: "10 questions" }, { title: "Language", sub: "Language used across the interface", value: "English" }].map((item) => <div key={item.title} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="text-sm font-medium text-ink">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.sub}</p></div><select className="rounded-xl border bg-card px-3 py-2 text-sm text-ink"><option>{item.value}</option></select></div>)}</div><p className="mt-4 flex items-center gap-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><Globe2 className="size-4" /> Your time zone helps organize your study activity.</p></SectionCard>
           <SectionCard id="notifications"><h2 className="font-semibold text-ink">Notifications</h2><div className="mt-3 space-y-3">{["Study reminders", "Weekly progress summary", "New quiz suggestions"].map((item, index) => <label key={item} className="flex items-center gap-3 rounded-xl border p-3"><input type="checkbox" defaultChecked={index < 2} className="size-4 accent-[var(--primary)]" /><span className="flex-1 text-sm text-ink">{item}</span><Check className="size-4 text-success" /></label>)}</div></SectionCard>
           <SectionCard id="security"><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-info-soft text-info"><LockKeyhole className="size-5" /></span><div><h2 className="font-semibold text-ink">Account security</h2><p className="mt-1 text-xs text-muted-foreground">Your account is protected with a password.</p></div></div><button type="button" className="mt-4 rounded-xl border px-4 py-2.5 text-sm font-medium text-ink">Change password</button></SectionCard>
@@ -17,6 +17,27 @@ export function SettingsPage() {
       </div>
     </PageLayout>
   );
+}
+
+function ProfileSection() {
+  const { user, updateProfile } = useAuth();
+  const [fullName, setFullName] = useState(user?.full_name ?? "");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setMessage(""); setError(""); setSaving(true);
+    try { await updateProfile({ full_name: fullName }); setMessage("Đã cập nhật họ tên."); }
+    catch (cause) { setError(extractApiError(cause).message); }
+    finally { setSaving(false); }
+  }
+  return <SectionCard id="profile"><div className="mb-5"><h2 className="font-semibold text-ink">Thông tin cá nhân</h2><p className="mt-1 text-sm text-muted-foreground">Xem và cập nhật họ tên của bạn.</p></div>
+    <form onSubmit={save}><div className="flex items-center gap-4 border-b pb-5"><span className="grid size-16 place-items-center rounded-full bg-primary text-lg font-semibold text-primary-foreground">{user?.full_name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span><div><p className="font-semibold text-ink">{user?.email}</p><p className="mt-1 text-xs text-muted-foreground">Email tài khoản</p></div></div>
+      <label className="mt-5 block max-w-xl text-sm font-medium text-ink">Họ và tên<input required minLength={1} maxLength={100} value={fullName} onChange={(event) => setFullName(event.target.value)} className="mt-2 w-full rounded-xl border bg-card px-3 py-3 text-sm font-normal" /></label>
+      {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}{message && <p role="status" className="mt-3 text-sm text-success">{message}</p>}
+      <div className="mt-5 flex justify-end"><button disabled={saving} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">{saving ? "Đang lưu…" : "Lưu thay đổi"}</button></div>
+    </form>
+  </SectionCard>;
 }
 
 export function LoginPage() {

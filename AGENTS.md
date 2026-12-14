@@ -1,0 +1,136 @@
+# AGENTS.md — AI Study Assistant
+
+## 1. Tổng quan & Cấu trúc thư mục
+
+**Dự án:** Web app hỗ trợ học tập — người dùng upload tài liệu (PDF/TXT), AI
+sinh đề quiz tự động, làm bài, xem kết quả/phân tích và xuất PDF.
+
+**Monorepo layout:**
+
+```
+/
+├── frontend/          React 19 + Vite 8 + TanStack Router + Tailwind CSS v4 + shadcn/ui
+│   └── src/
+│       ├── routes/        Các page: dashboard, subjects, quizzes, documents,
+│       │                  quiz-generator, exam, result, analytics, settings, auth
+│       ├── components/    dashboard/, layout/, pages/, ui/ (shadcn)
+│       ├── contexts/      React Context (auth, state toàn cục)
+│       ├── hooks/         Custom hooks
+│       ├── lib/           Axios client (base URL /api, withCredentials)
+│       └── types/         TypeScript interfaces
+│
+├── backend/           Spring Boot 4.2 + Java 21, modular monolith
+│   └── src/main/java/vn/studyassistant/
+│       ├── auth/          Đăng ký/đăng nhập, JWT cookie, CSRF
+│       ├── subject/       Môn học (soft-delete)
+│       ├── document/      Upload & trích xuất nội dung PDF/TXT
+│       ├── aigeneration/  Gọi Gemini API, validate, preview tạm
+│       ├── quiz/          Quizzes (soft-delete)
+│       ├── attempt/       Lượt làm bài + chấm điểm
+│       ├── review/        Snapshot ôn tập từ câu sai
+│       ├── analytics/     Thống kê kết quả
+│       ├── export/        Xuất PDF (Apache PDFBox 3.x, font tiếng Việt)
+│       ├── ai/            (placeholder)
+│       └── common/        Shared utilities, exception handler, base classes
+│   └── src/main/resources/
+│       ├── application-dev.yml   Config chính (DB, JWT, Gemini, upload path)
+│       └── db/migration/         Flyway migrations (V1__init_schema.sql, ...)
+│
+├── docs/              SRS.md, ARCHITECTURE.md, DESIGN.md — đặc tả & quyết định KT
+├── storage/uploads/   File PDF/TXT upload — không public, không commit
+├── docker-compose.yml PostgreSQL 17-alpine
+├── .env               Biến môi trường local — không commit
+└── .env.example       Mẫu biến môi trường — được commit
+```
+
+---
+
+## 2. Quy ước code & Định dạng
+
+- **Ngôn ngữ giao diện:** Tiếng Việt (label, placeholder, thông báo lỗi)
+- **Backend package:** `vn.studyassistant.<module>` — mỗi module tự chứa
+  controller, dto, service, repository, entity
+- **API prefix:** tất cả endpoint bắt đầu bằng `/api/`
+- **Auth:** JWT trong cookie `HttpOnly, SameSite=Lax`; CSRF token qua header
+- **ID:** UUID cho mọi entity
+- **Soft delete:** `deleted_at TIMESTAMPTZ` trên `subjects` và `quizzes`; không
+  xóa vật lý
+- **File type:** chỉ chấp nhận `PDF` và `TXT` (uppercase trong DB)
+- **Độ khó quiz:** `EASY | MEDIUM | HARD` (uppercase)
+- **Frontend:** TypeScript strict, format bằng Prettier, lint bằng oxlint
+- **State:** React Context + useState; không dùng Redux/Zustand
+- **UI components:** shadcn/ui (Radix + Tailwind) — không dùng Ant Design
+
+---
+
+## 3. Vùng cấm — Không được tự ý sửa
+
+| File / Thư mục | Lý do |
+|---|---|
+| `backend/src/main/resources/db/migration/*.sql` | Flyway migration — chỉ thêm file mới, không sửa file đã có |
+| `docs/SRS.md`, `docs/ARCHITECTURE.md` | Đặc tả gốc — chỉ cập nhật khi người dùng yêu cầu |
+| `.env` | Secret thật — không đọc, không log, không commit |
+| `storage/uploads/` | Dữ liệu người dùng — không xóa, không di chuyển |
+| `frontend/src/routeTree.gen.ts` | File tự sinh bởi TanStack Router — không sửa tay |
+
+---
+
+## 4. Lệnh chạy & Kiểm thử
+
+```powershell
+# 1. Khởi động PostgreSQL
+docker compose up -d postgres
+
+# 2. Backend (cổng 8080)
+Set-Location .\backend
+.\mvnw.cmd spring-boot:run
+
+# 3. Frontend (cổng 5173, proxy /api → localhost:8080)
+Set-Location .\frontend
+npm install       # lần đầu hoặc sau khi thêm dependency
+npm run dev
+
+# OpenAPI / Swagger UI
+http://localhost:8080/swagger-ui.html
+```
+
+**Kiểm thử:**
+
+```powershell
+# Backend unit tests
+Set-Location .\backend
+.\mvnw.cmd test
+
+# Frontend (single run, không watch)
+Set-Location .\frontend
+npm test          # = vitest run
+```
+
+**Build production frontend:**
+
+```powershell
+Set-Location .\frontend
+npm run build
+```
+
+---
+
+## 5. Trạng thái hiện tại (Tiến độ)
+
+| Module | Trạng thái |
+|---|---|
+| Khung monorepo, cấu hình môi trường, Docker Compose | ✅ Xong |
+| Schema DB (Flyway V1) — users, subjects, documents, quizzes, questions, attempts, review_snapshots, ai_previews | ✅ Xong |
+| Auth (đăng ký / đăng nhập / JWT cookie / CSRF, bảo vệ route, hồ sơ, đăng xuất) | ✅ Hoàn thiện frontend và backend; bootstrap `/me`, CSRF cookie/header, báo lỗi form và cập nhật họ tên |
+| Subject CRUD (soft-delete) | 🔧 Có cấu trúc module |
+| Document upload & trích xuất PDF/TXT | 🔧 Có cấu trúc module |
+| AI generation — gọi Gemini, validate, preview tạm | 🔧 Có cấu trúc module |
+| Quiz CRUD (soft-delete) | 🔧 Có cấu trúc module |
+| Attempt — làm bài & chấm điểm | 🔧 Có cấu trúc module |
+| Review snapshot (ôn tập câu sai) | 🔧 Có cấu trúc module |
+| Analytics | 🔧 Có route frontend, backend chưa rõ |
+| PDF export (Apache PDFBox, font tiếng Việt) | 🔧 Có cấu trúc module |
+| Frontend pages (routes) | 🔧 Có file route cho tất cả màn hình |
+| Kết nối Frontend ↔ Backend thực tế | ⏳ Chưa rõ mức độ |
+
+> Cập nhật bảng này khi hoàn thành từng module.
