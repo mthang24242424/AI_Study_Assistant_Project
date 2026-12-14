@@ -1,25 +1,43 @@
 package vn.studyassistant.aigeneration.controller;
 
-import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.ResponseStatus;
 
 import jakarta.validation.Valid;
+import vn.studyassistant.aigeneration.dto.ConfirmQuizPreviewRequest;
 import vn.studyassistant.aigeneration.dto.GenerateQuizRequest;
+import vn.studyassistant.aigeneration.dto.QuizPreviewResponse;
+import vn.studyassistant.aigeneration.dto.QuizResponse;
 import vn.studyassistant.aigeneration.service.QuizGenerationService;
+import vn.studyassistant.aigeneration.service.QuizPreviewService;
 
 @RestController
 public class QuizGenerationController {
 	private final QuizGenerationService service;
-	public QuizGenerationController(QuizGenerationService service) { this.service = service; }
+	private final QuizPreviewService previewService;
+	public QuizGenerationController(QuizGenerationService service, QuizPreviewService previewService) {
+		this.service = service;
+		this.previewService = previewService;
+	}
 
-	@PostMapping("/api/ai/generate")
-	public Map<String, String> generate(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody GenerateQuizRequest request) {
-		return Map.of("rawJson", service.generate(UUID.fromString(jwt.getSubject()), request));
+	@PostMapping("/api/quizzes/generate")
+	@ResponseStatus(HttpStatus.CREATED)
+	public QuizPreviewResponse generate(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody GenerateQuizRequest request) {
+		return service.generate(UUID.fromString(jwt.getSubject()), request);
+	}
+
+	@PostMapping("/api/subjects/{subjectId}/quizzes")
+	@ResponseStatus(HttpStatus.CREATED)
+	public QuizResponse confirm(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID subjectId,
+			@Valid @RequestBody ConfirmQuizPreviewRequest request) {
+		return previewService.confirm(UUID.fromString(jwt.getSubject()), subjectId, request);
 	}
 }

@@ -31,6 +31,7 @@ import vn.studyassistant.auth.service.InvalidPasswordException;
 import vn.studyassistant.document.service.DocumentUploadException;
 import vn.studyassistant.aigeneration.service.GeminiException;
 import vn.studyassistant.aigeneration.service.InvalidSourceLengthException;
+import vn.studyassistant.aigeneration.service.InvalidAIResponseException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -125,6 +126,11 @@ public class ApiExceptionHandler {
 	ResponseEntity<ApiErrorResponse> handleInvalidSourceLength(InvalidSourceLengthException exception) {
 		return error(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_LENGTH", exception.getMessage(),
 				Map.of("sourceText", "Độ dài hiện tại: " + exception.getActualLength() + " ký tự; yêu cầu từ 150 đến 15.000"));
+	}
+
+	@ExceptionHandler(InvalidAIResponseException.class)
+	ResponseEntity<ApiErrorResponse> handleInvalidAIResponse(InvalidAIResponseException exception) {
+		return error(HttpStatus.BAD_GATEWAY, "AI_INVALID_RESPONSE", "AI không trả về cấu trúc câu hỏi hợp lệ sau khi thử lại");
 	}
 
 	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
