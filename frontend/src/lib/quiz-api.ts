@@ -18,6 +18,14 @@ export async function fetchQuiz(id: string): Promise<QuizDetail> {
   return response.data;
 }
 
+export async function downloadQuizPdf(id: string, mode: "blank" | "answer"): Promise<Blob> {
+  const response = await apiClient.get<Blob>(`/quizzes/${id}/export`, {
+    params: { mode },
+    responseType: "blob",
+  });
+  return response.data;
+}
+
 export async function duplicateQuiz(id: string): Promise<QuizDetail> {
   const response = await apiClient.post<QuizDetail>(`/quizzes/${id}/duplicate`);
   return response.data;

@@ -81,17 +81,17 @@ sinh đề quiz tự động, làm bài, xem kết quả/phân tích và xuất 
 # 1. Khởi động PostgreSQL
 docker compose up -d postgres
 
-# 2. Backend (cổng 8080)
+# 2. Backend (cổng 8081; frontend dev server dùng cổng 8080)
 Set-Location .\backend
 .\mvnw.cmd spring-boot:run
 
-# 3. Frontend (cổng 5173, proxy /api → localhost:8080)
+# 3. Frontend (cổng 8080, proxy /api → localhost:8081)
 Set-Location .\frontend
 npm install       # lần đầu hoặc sau khi thêm dependency
 npm run dev
 
 # OpenAPI / Swagger UI
-http://localhost:8080/swagger-ui.html
+http://localhost:8081/swagger-ui.html
 ```
 
 **Kiểm thử:**
@@ -128,8 +128,8 @@ npm run build
 | Quiz/Question management | ✅ API danh sách phân trang, chi tiết owner, cập nhật metadata, xóa mềm bảo toàn snapshot, thống kê và sao chép bộ đề/câu hỏi sang ID mới; owner sửa/xóa câu hỏi, chặn xóa câu cuối; frontend danh sách/lọc môn/chi tiết/sửa/xóa/sao chép quiz và câu hỏi |
 | Attempt — làm bài, kết quả & lịch sử | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT/nộp idempotent, API kết quả chi tiết và lịch sử phân trang/lọc; frontend `/exam/:attemptId`, `/attempts/:id/result` và `/attempts` |
 | Review snapshot (ôn tập câu sai) | ✅ Tạo lượt WRONG_ANSWER_REVIEW từ câu sai của snapshot nguồn, answer snapshot mới độc lập với Question gốc; frontend kết quả có nút bắt đầu ôn và điều hướng làm bài |
-| Analytics | ✅ API overview/progress/thống kê theo môn; dashboard có KPI, biểu đồ lọc môn/loại lượt và bảng tách NORMAL/WRONG_ANSWER_REVIEW |
-| PDF export (Apache PDFBox, font tiếng Việt) | 🔧 Có cấu trúc module |
+| Analytics | ✅ API overview/progress/thống kê theo môn và câu thường sai; dashboard có KPI, biểu đồ lọc môn/loại lượt, bảng theo môn và top câu sai |
+| PDF export (Apache PDFBox, font tiếng Việt) | ✅ Xuất đề trắng/đề kèm đáp án, nhúng Noto Sans, ngắt dòng và phân trang; endpoint kiểm tra quyền sở hữu |
 | Frontend pages (routes) | 🔧 Có file route cho tất cả màn hình |
 | Kết nối Frontend ↔ Backend thực tế | ⏳ Chưa rõ mức độ |
 

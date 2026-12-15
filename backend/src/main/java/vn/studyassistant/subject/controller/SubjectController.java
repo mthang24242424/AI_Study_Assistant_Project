@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.validation.Valid;
 import vn.studyassistant.subject.dto.SubjectRequest;
@@ -24,6 +25,7 @@ import vn.studyassistant.subject.service.SubjectService;
 
 @RestController
 @RequestMapping("/api/subjects")
+@Tag(name = "02. Môn học")
 public class SubjectController {
 
 	private final SubjectService subjectService;

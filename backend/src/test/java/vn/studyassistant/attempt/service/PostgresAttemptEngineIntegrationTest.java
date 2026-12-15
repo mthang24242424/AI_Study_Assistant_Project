@@ -28,7 +28,7 @@ class PostgresAttemptEngineIntegrationTest {
 	@Autowired JdbcTemplate jdbcTemplate;
 	@Autowired AttemptEngineService attemptService;
 	@Autowired ObjectMapper objectMapper;
-	private UUID userId, subjectId, quizId, firstQuestionId, secondQuestionId;
+	private UUID userId, secondUserId, subjectId, quizId, firstQuestionId, secondQuestionId;
 
 	@BeforeEach
 	void createQuiz() {
@@ -46,7 +46,10 @@ class PostgresAttemptEngineIntegrationTest {
 	}
 
 	@AfterEach
-	void cleanup() { if (userId != null) jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId); }
+	void cleanup() {
+		if (userId != null) jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
+		if (secondUserId != null) jdbcTemplate.update("DELETE FROM users WHERE id = ?", secondUserId);
+	}
 
 	@Test
 	void createsPrivateSnapshotsRestoresSelectionsAndSubmitsIdempotently() {
@@ -111,6 +114,33 @@ class PostgresAttemptEngineIntegrationTest {
 				.isInstanceOf(ResponseStatusException.class)
 				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode().value()).isEqualTo(409));
 		assertThat(jdbcTemplate.queryForObject("SELECT status FROM attempts WHERE id = ?", String.class, another.attemptId())).isEqualTo("TIMEOUT");
+	}
+
+	@Test
+	void scoresPartialCorrectAnswersOnTenPointScale() {
+		var started = attemptService.start(userId, quizId, new StartAttemptRequest(false));
+		attemptService.saveAnswers(userId, started.attemptId(), new SaveAnswersRequest(List.of(
+				new AnswerSelection(firstQuestionId, null, "A"), new AnswerSelection(secondQuestionId, null, "B"))));
+
+		var result = attemptService.submit(userId, started.attemptId());
+		assertThat(result.correctCount()).isEqualTo(1);
+		assertThat(result.score()).isEqualByComparingTo("5.00");
+	}
+
+	@Test
+	void preventsAnotherUserFromStartingOrReadingOwnedAttempts() {
+		secondUserId = UUID.randomUUID();
+		Instant now = Instant.now();
+		jdbcTemplate.update("INSERT INTO users(id,email,password_hash,full_name,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+				secondUserId, secondUserId + "@attempt-test.test", "test-hash", "Other user", Timestamp.from(now), Timestamp.from(now));
+		var started = attemptService.start(userId, quizId, new StartAttemptRequest(false));
+
+		assertThatThrownBy(() -> attemptService.get(secondUserId, started.attemptId()))
+				.isInstanceOf(ResponseStatusException.class)
+				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode().value()).isEqualTo(404));
+		assertThatThrownBy(() -> attemptService.start(secondUserId, quizId, new StartAttemptRequest(false)))
+				.isInstanceOf(ResponseStatusException.class)
+				.satisfies(error -> assertThat(((ResponseStatusException) error).getStatusCode().value()).isEqualTo(404));
 	}
 
 	private void insertQuestion(UUID id, String text, int order, String answer) {

@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.validation.Valid;
 import vn.studyassistant.aigeneration.dto.ConfirmQuizPreviewRequest;
@@ -20,6 +21,7 @@ import vn.studyassistant.aigeneration.service.QuizGenerationService;
 import vn.studyassistant.aigeneration.service.QuizPreviewService;
 
 @RestController
+@Tag(name = "04. Sinh đề AI")
 public class QuizGenerationController {
 	private final QuizGenerationService service;
 	private final QuizPreviewService previewService;

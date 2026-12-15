@@ -3,7 +3,6 @@ package vn.studyassistant.common.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -56,9 +55,9 @@ public class SecurityConfig {
 								exceptionResolver.resolveException(request, response, null, exception))
 						.accessDeniedHandler((request, response, exception) ->
 								exceptionResolver.resolveException(request, response, null, exception)))
-				.formLogin(AbstractHttpConfigurer::disable)
-				.httpBasic(AbstractHttpConfigurer::disable)
-				.logout(AbstractHttpConfigurer::disable)
+				.formLogin(formLogin -> formLogin.disable())
+				.httpBasic(httpBasic -> httpBasic.disable())
+				.logout(logout -> logout.disable())
 				.addFilterBefore(
 						new JwtCookieAuthenticationFilter(jwtDecoder),
 						UsernamePasswordAuthenticationFilter.class)

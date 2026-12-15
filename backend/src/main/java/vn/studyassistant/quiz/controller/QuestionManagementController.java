@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
 import jakarta.validation.Valid;
@@ -20,6 +21,7 @@ import vn.studyassistant.quiz.service.QuestionManagementService;
 
 @Validated
 @RestController
+@Tag(name = "05. Bộ đề & câu hỏi")
 public class QuestionManagementController {
 	private final QuestionManagementService service;
 	public QuestionManagementController(QuestionManagementService service) { this.service = service; }

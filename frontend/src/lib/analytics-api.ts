@@ -30,6 +30,15 @@ export interface AnalyticsSubject {
   }[];
 }
 
+export interface CommonMistake {
+  question_id: string;
+  question_text: string;
+  topic: string;
+  answer_count: number;
+  wrong_count: number;
+  wrong_rate: number;
+}
+
 export async function fetchAnalyticsOverview(): Promise<AnalyticsOverview> {
   return (await apiClient.get<AnalyticsOverview>("/analytics/overview")).data;
 }
@@ -40,4 +49,8 @@ export async function fetchAnalyticsProgress(filters: { subjectId?: string; atte
 
 export async function fetchSubjectAnalytics(id: string): Promise<AnalyticsSubject> {
   return (await apiClient.get<AnalyticsSubject>(`/analytics/subjects/${id}`)).data;
+}
+
+export async function fetchCommonMistakes(): Promise<CommonMistake[]> {
+  return (await apiClient.get<CommonMistake[]>("/analytics/common-mistakes")).data;
 }

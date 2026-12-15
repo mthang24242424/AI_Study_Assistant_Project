@@ -57,7 +57,7 @@ public class DocumentExtractionService {
 		String extractedText = extension.equals("pdf") ? extractPdf(bytes) : decodeUtf8Text(bytes);
 		if (extractedText.isBlank()) {
 			throw new DocumentUploadException(
-					HttpStatus.UNPROCESSABLE_ENTITY,
+					HttpStatus.UNPROCESSABLE_CONTENT,
 					"NO_EXTRACTABLE_TEXT",
 					extension.equals("pdf")
 							? "PDF không có lớp văn bản để trích xuất. Hãy dùng PDF có văn bản hoặc nhập nội dung thủ công."
@@ -72,7 +72,7 @@ public class DocumentExtractionService {
 			return new PDFTextStripper().getText(document);
 		} catch (IOException | RuntimeException exception) {
 			throw new DocumentUploadException(
-					HttpStatus.UNPROCESSABLE_ENTITY,
+					HttpStatus.UNPROCESSABLE_CONTENT,
 					"PDF_EXTRACTION_FAILED",
 					"Không thể đọc hoặc trích xuất PDF. Hãy kiểm tra tệp hoặc dùng PDF có lớp văn bản.");
 		}
@@ -92,7 +92,7 @@ public class DocumentExtractionService {
 			return text;
 		} catch (CharacterCodingException exception) {
 			throw new DocumentUploadException(
-					HttpStatus.UNPROCESSABLE_ENTITY,
+					HttpStatus.UNPROCESSABLE_CONTENT,
 					"INVALID_UTF8_TEXT",
 					"Tệp TXT không được mã hóa UTF-8 hợp lệ.");
 		}
