@@ -64,3 +64,8 @@ export async function submitAttempt(id: string): Promise<Attempt> {
   const response = await apiClient.post<Attempt>(`/attempts/${id}/submit`);
   return response.data;
 }
+
+export async function createWrongAnswerReview(id: string): Promise<Attempt> {
+  const response = await apiClient.post<Attempt>(`/attempts/${id}/review-wrong-answers`);
+  return response.data;
+}

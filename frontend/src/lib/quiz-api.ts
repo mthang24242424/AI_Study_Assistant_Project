@@ -18,6 +18,11 @@ export async function fetchQuiz(id: string): Promise<QuizDetail> {
   return response.data;
 }
 
+export async function duplicateQuiz(id: string): Promise<QuizDetail> {
+  const response = await apiClient.post<QuizDetail>(`/quizzes/${id}/duplicate`);
+  return response.data;
+}
+
 export async function updateQuiz(
   id: string,
   payload: QuizUpdatePayload,

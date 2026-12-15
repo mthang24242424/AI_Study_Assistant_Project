@@ -209,7 +209,7 @@ export function ExamTakingPage({ attemptId }: { attemptId: string }) {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">
           {question ? <SectionCard className="min-h-[420px]">
-            <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-primary">Câu {currentIndex + 1} / {attempt.questions.length}</p><span className="text-xs text-muted-foreground">{answers[question.question_id] ? "Đã chọn đáp án" : "Chưa trả lời"}</span></div>
+            <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-primary">Câu {currentIndex + 1} / {attempt.questions.length}</p><span className="text-xs text-muted-foreground">{answers[question.attempt_answer_id] ? "Đã chọn đáp án" : "Chưa trả lời"}</span></div>
             <h2 className="mt-5 text-xl font-semibold leading-8 text-ink">{question.question_text}</h2>
             <div className="mt-6 space-y-3">{optionKeys.map((key) => {
               const selected = answers[question.attempt_answer_id] === key;

@@ -120,6 +120,31 @@ public class QuizManagementService {
 	}
 
 	@Transactional
+	public QuizDetailResponse duplicate(UUID userId, UUID quizId) {
+		QuizSummaryResponse source = findOwnedActiveQuiz(userId, quizId);
+		UUID duplicateId = UUID.randomUUID();
+		String suffix = " (Bản sao)";
+		String duplicateTitle = source.title().substring(0, Math.min(source.title().length(), 200 - suffix.length())) + suffix;
+		int copiedQuestionCount = jdbcTemplate.queryForObject("SELECT count(*) FROM questions WHERE quiz_id = ?", Integer.class, quizId);
+		if (copiedQuestionCount == 0) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Bộ đề không có câu hỏi để sao chép");
+		}
+		int inserted = jdbcTemplate.update("""
+				INSERT INTO quizzes(id, subject_id, title, difficulty, question_count)
+				SELECT ?, q.subject_id, ?, q.difficulty, ?
+				FROM quizzes q JOIN subjects s ON s.id = q.subject_id
+				WHERE q.id = ? AND s.user_id = ? AND s.deleted_at IS NULL AND q.deleted_at IS NULL
+				""", duplicateId, duplicateTitle, copiedQuestionCount, quizId, userId);
+		if (inserted != 1) throw notFound();
+		jdbcTemplate.update("""
+				INSERT INTO questions(id, quiz_id, content, options, correct_answer, explanation, source_reference, order_index)
+				SELECT gen_random_uuid(), ?, content, options, correct_answer, explanation, source_reference, order_index
+				FROM questions WHERE quiz_id = ? ORDER BY order_index ASC
+				""", duplicateId, quizId);
+		return get(userId, duplicateId);
+	}
+
+	@Transactional
 	public QuizDetailResponse update(UUID userId, UUID quizId, QuizUpdateRequest request) {
 		findOwnedActiveQuiz(userId, quizId);
 		int updated = jdbcTemplate.update("""

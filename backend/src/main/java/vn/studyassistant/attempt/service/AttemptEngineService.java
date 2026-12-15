@@ -207,6 +207,53 @@ public class AttemptEngineService {
 		return response(attempt);
 	}
 
+	@Transactional
+	public AttemptResponse reviewWrongAnswers(UUID userId, UUID sourceAttemptId) {
+		Attempt source = findOwnedAttempt(userId, sourceAttemptId, true);
+		if ("IN_PROGRESS".equals(source.status()) || source.score() == null) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể ôn câu sai từ lượt thi đã kết thúc và được chấm điểm");
+		}
+		List<ReviewQuestion> wrongQuestions = jdbcTemplate.query("""
+				SELECT question_snapshot, options_snapshot::text AS options_json, correct_answer_snapshot,
+					explanation_snapshot, order_index
+				FROM attempt_answers
+				WHERE attempt_id = ? AND selected_option IS DISTINCT FROM correct_answer_snapshot
+				ORDER BY order_index ASC
+				""", (rs, row) -> new ReviewQuestion(rs.getString("question_snapshot"),
+				readOptions(rs.getString("options_json")), rs.getString("correct_answer_snapshot").trim(),
+				rs.getString("explanation_snapshot")), sourceAttemptId);
+		if (wrongQuestions.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Lượt thi này không có câu sai để ôn tập");
+		}
+
+		Instant startedAt = Instant.now();
+		Instant deadlineAt = startedAt.plusSeconds((long) wrongQuestions.size() * 60);
+		UUID reviewAttemptId = UUID.randomUUID();
+		jdbcTemplate.update("""
+				INSERT INTO attempts(id, quiz_id, source_attempt_id, user_id, status, attempt_type,
+					started_at, deadline_at, total_questions)
+				VALUES (?, ?, ?, ?, 'IN_PROGRESS', 'WRONG_ANSWER_REVIEW', ?, ?, ?)
+				""", reviewAttemptId, source.quizId(), sourceAttemptId, userId, Timestamp.from(startedAt),
+				Timestamp.from(deadlineAt), wrongQuestions.size());
+
+		List<AttemptQuestionResponse> responseQuestions = new ArrayList<>();
+		int order = 0;
+		for (ReviewQuestion question : wrongQuestions) {
+			order++;
+			UUID answerId = UUID.randomUUID();
+			jdbcTemplate.update("""
+					INSERT INTO attempt_answers(id, attempt_id, question_id, question_snapshot, options_snapshot,
+						correct_answer_snapshot, explanation_snapshot, order_index)
+					VALUES (?, ?, NULL, ?, ?::jsonb, ?, ?, ?)
+					""", answerId, reviewAttemptId, question.questionText(), toJson(question.options()),
+					question.correctAnswer(), question.explanation(), order);
+			responseQuestions.add(new AttemptQuestionResponse(answerId, null, question.questionText(),
+					question.options(), null, null, null, order));
+		}
+		return new AttemptResponse(reviewAttemptId, "IN_PROGRESS", startedAt, deadlineAt, null, null, null,
+				wrongQuestions.size(), wrongQuestions.size() * 60, responseQuestions);
+	}
+
 	private void grade(Attempt attempt, String terminalStatus, Instant now) {
 		int correct = jdbcTemplate.queryForObject("""
 				SELECT count(*) FROM attempt_answers
@@ -239,9 +286,9 @@ public class AttemptEngineService {
 	private Attempt findOwnedAttempt(UUID userId, UUID attemptId, boolean lock) {
 		try {
 			return jdbcTemplate.queryForObject("""
-					SELECT id, status, started_at, deadline_at, completed_at, score, correct_count, total_questions, duration_seconds
+					SELECT id, quiz_id, status, started_at, deadline_at, completed_at, score, correct_count, total_questions, duration_seconds
 					FROM attempts WHERE id = ? AND user_id = ?
-					""" + (lock ? " FOR UPDATE" : ""), (rs, row) -> new Attempt(rs.getObject("id", UUID.class),
+				""" + (lock ? " FOR UPDATE" : ""), (rs, row) -> new Attempt(rs.getObject("id", UUID.class), rs.getObject("quiz_id", UUID.class),
 					rs.getString("status"), rs.getTimestamp("started_at").toInstant(), rs.getTimestamp("deadline_at").toInstant(),
 					rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(),
 					rs.getBigDecimal("score"), (Integer) rs.getObject("correct_count"), rs.getInt("total_questions"),
@@ -262,6 +309,7 @@ public class AttemptEngineService {
 	private ResponseStatusException notFound(String message) { return new ResponseStatusException(HttpStatus.NOT_FOUND, message); }
 	private record Quiz(UUID id, int questionCount) { }
 	private record QuizQuestion(UUID id, String content, Map<String, String> options, String correctAnswer, String explanation) { }
-	private record Attempt(UUID id, String status, Instant startedAt, Instant deadlineAt, Instant completedAt,
+	private record Attempt(UUID id, UUID quizId, String status, Instant startedAt, Instant deadlineAt, Instant completedAt,
 			BigDecimal score, Integer correctCount, int totalQuestions, Integer durationSeconds) { }
+	private record ReviewQuestion(String questionText, Map<String, String> options, String correctAnswer, String explanation) { }
 }

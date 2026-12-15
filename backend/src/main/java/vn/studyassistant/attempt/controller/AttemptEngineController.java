@@ -68,5 +68,10 @@ public class AttemptEngineController {
 		return service.submit(userId(jwt), id);
 	}
 
+	@PostMapping("/api/attempts/{id}/review-wrong-answers")
+	public AttemptResponse reviewWrongAnswers(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+		return service.reviewWrongAnswers(userId(jwt), id);
+	}
+
 	private UUID userId(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
 }
