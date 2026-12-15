@@ -26,6 +26,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.studyassistant.attempt.dto.AnswerSelection;
 import vn.studyassistant.attempt.dto.AttemptQuestionResponse;
 import vn.studyassistant.attempt.dto.AttemptResponse;
+import vn.studyassistant.attempt.dto.AttemptHistoryItem;
+import vn.studyassistant.attempt.dto.AttemptHistoryPageResponse;
 import vn.studyassistant.attempt.dto.SaveAnswersRequest;
 import vn.studyassistant.attempt.dto.SaveAnswersResponse;
 import vn.studyassistant.attempt.dto.StartAttemptRequest;
@@ -92,6 +94,57 @@ public class AttemptEngineService {
 			attempt = findOwnedAttempt(userId, attemptId, false);
 		}
 		return response(attempt);
+	}
+
+	@Transactional(readOnly = true)
+	public AttemptResponse result(UUID userId, UUID attemptId) {
+		Attempt attempt = findOwnedAttempt(userId, attemptId, false);
+		if ("IN_PROGRESS".equals(attempt.status())) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Lượt thi chưa hoàn thành");
+		}
+		return response(attempt);
+	}
+
+	@Transactional(readOnly = true)
+	public AttemptHistoryPageResponse history(UUID userId, int page, int size, UUID subjectId, UUID quizId,
+			Instant from, Instant to, String attemptType) {
+		if (page < 0 || size < 1 || size > 100) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thông số phân trang không hợp lệ");
+		}
+		if (from != null && to != null && from.isAfter(to)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoảng thời gian không hợp lệ");
+		}
+		if (attemptType != null && !Set.of("NORMAL", "WRONG_ANSWER_REVIEW").contains(attemptType)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại lượt thi không hợp lệ");
+		}
+		String filters = " AND (CAST(? AS uuid) IS NULL OR q.subject_id = ?) AND (CAST(? AS uuid) IS NULL OR a.quiz_id = ?)"
+				+ " AND (CAST(? AS timestamptz) IS NULL OR a.started_at >= ?) AND (CAST(? AS timestamptz) IS NULL OR a.started_at <= ?)"
+				+ " AND (CAST(? AS varchar) IS NULL OR a.attempt_type = ?)";
+		Object[] filterParams = {subjectId, subjectId, quizId, quizId, from, from == null ? null : Timestamp.from(from),
+				to, to == null ? null : Timestamp.from(to), attemptType, attemptType};
+		String fromSql = "FROM attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN subjects s ON s.id = q.subject_id "
+				+ "WHERE a.user_id = ?" + filters;
+		Object[] params = new Object[filterParams.length + 1];
+		params[0] = userId;
+		System.arraycopy(filterParams, 0, params, 1, filterParams.length);
+		Long total = jdbcTemplate.queryForObject("SELECT count(*) " + fromSql, Long.class, params);
+		long offset = (long) page * size;
+		Object[] pageParams = java.util.Arrays.copyOf(params, params.length + 2);
+		pageParams[pageParams.length - 2] = size;
+		pageParams[pageParams.length - 1] = offset;
+		List<AttemptHistoryItem> items = jdbcTemplate.query("""
+				SELECT a.id, a.quiz_id, q.title AS quiz_title, s.id AS subject_id, s.name AS subject_name,
+					a.status, a.attempt_type, a.started_at, a.completed_at, a.score, a.correct_count,
+					a.total_questions, a.duration_seconds
+				""" + fromSql + " ORDER BY a.started_at DESC, a.id DESC LIMIT ? OFFSET ?",
+				(rs, row) -> new AttemptHistoryItem(rs.getObject("id", UUID.class), rs.getObject("quiz_id", UUID.class),
+					rs.getString("quiz_title"), rs.getObject("subject_id", UUID.class), rs.getString("subject_name"),
+					rs.getString("status"), rs.getString("attempt_type"), rs.getTimestamp("started_at").toInstant(),
+					rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(),
+					rs.getBigDecimal("score"), (Integer) rs.getObject("correct_count"), rs.getInt("total_questions"),
+					(Integer) rs.getObject("duration_seconds")), pageParams);
+		long count = total == null ? 0 : total;
+		return new AttemptHistoryPageResponse(items, page, size, count, count == 0 ? 0 : (int) Math.ceil((double) count / size));
 	}
 
 	@Transactional(noRollbackFor = ResponseStatusException.class)

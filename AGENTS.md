@@ -126,7 +126,7 @@ npm run build
 | Document upload & trích xuất PDF/TXT | ✅ Lưu file UUID trong `UPLOAD_DIR`, giới hạn 10 MB, kiểm tra MIME/nội dung/đuôi file, PDFBox + UTF-8, API ownership; trang chi tiết môn học có upload/xem/xóa và kiểm thử |
 | AI generation — Gemini API, prompt tách biệt, kiểm tra 150–15.000 ký tự, rate limit, parse/validate JSON, retry một lần và preview có ownership/expiry | ✅ Backend lưu/xác nhận preview trong PostgreSQL; frontend cấu hình nguồn, xem và sửa câu hỏi trước khi lưu |
 | Quiz/Question management | ✅ API danh sách phân trang, chi tiết owner, cập nhật metadata, xóa mềm bảo toàn snapshot và thống kê lượt thi/điểm; owner sửa/xóa câu hỏi, chặn xóa câu cuối, giữ nguyên attempt snapshots; frontend danh sách/lọc môn/chi tiết/sửa/xóa quiz và câu hỏi |
-| Attempt — làm bài & chấm điểm | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT và nộp idempotent; frontend `/exam/:attemptId` điều hướng/lưu LocalStorage/đồng bộ offline, xác nhận nộp và xem kết quả |
+| Attempt — làm bài, kết quả & lịch sử | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT/nộp idempotent, API kết quả chi tiết và lịch sử phân trang/lọc; frontend `/exam/:attemptId`, `/attempts/:id/result` và `/attempts` |
 | Review snapshot (ôn tập câu sai) | 🔧 Có cấu trúc module |
 | Analytics | 🔧 Có route frontend, backend chưa rõ |
 | PDF export (Apache PDFBox, font tiếng Việt) | 🔧 Có cấu trúc module |
