@@ -125,10 +125,10 @@ npm run build
 | Subject CRUD (soft-delete) | ✅ CRUD API và frontend tìm kiếm/tạo/sửa/xóa; ownership theo user hiện tại; soft delete Subject/Quiz cùng transaction, giữ Attempt/snapshot |
 | Document upload & trích xuất PDF/TXT | ✅ Lưu file UUID trong `UPLOAD_DIR`, giới hạn 10 MB, kiểm tra MIME/nội dung/đuôi file, PDFBox + UTF-8, API ownership; trang chi tiết môn học có upload/xem/xóa và kiểm thử |
 | AI generation — Gemini API, prompt tách biệt, kiểm tra 150–15.000 ký tự, rate limit, parse/validate JSON, retry một lần và preview có ownership/expiry | ✅ Backend lưu/xác nhận preview trong PostgreSQL; frontend cấu hình nguồn, xem và sửa câu hỏi trước khi lưu |
-| Quiz/Question management | ✅ API danh sách phân trang, chi tiết owner, cập nhật metadata, xóa mềm bảo toàn snapshot và thống kê lượt thi/điểm; owner sửa/xóa câu hỏi, chặn xóa câu cuối, giữ nguyên attempt snapshots; frontend danh sách/lọc môn/chi tiết/sửa/xóa quiz và câu hỏi |
-| Attempt — làm bài & chấm điểm | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT và nộp idempotent; frontend `/exam/:attemptId` điều hướng/lưu LocalStorage/đồng bộ offline, xác nhận nộp và xem kết quả |
-| Review snapshot (ôn tập câu sai) | 🔧 Có cấu trúc module |
-| Analytics | 🔧 Có route frontend, backend chưa rõ |
+| Quiz/Question management | ✅ API danh sách phân trang, chi tiết owner, cập nhật metadata, xóa mềm bảo toàn snapshot, thống kê và sao chép bộ đề/câu hỏi sang ID mới; owner sửa/xóa câu hỏi, chặn xóa câu cuối; frontend danh sách/lọc môn/chi tiết/sửa/xóa/sao chép quiz và câu hỏi |
+| Attempt — làm bài, kết quả & lịch sử | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT/nộp idempotent, API kết quả chi tiết và lịch sử phân trang/lọc; frontend `/exam/:attemptId`, `/attempts/:id/result` và `/attempts` |
+| Review snapshot (ôn tập câu sai) | ✅ Tạo lượt WRONG_ANSWER_REVIEW từ câu sai của snapshot nguồn, answer snapshot mới độc lập với Question gốc; frontend kết quả có nút bắt đầu ôn và điều hướng làm bài |
+| Analytics | ✅ API overview/progress/thống kê theo môn; dashboard có KPI, biểu đồ lọc môn/loại lượt và bảng tách NORMAL/WRONG_ANSWER_REVIEW |
 | PDF export (Apache PDFBox, font tiếng Việt) | 🔧 Có cấu trúc module |
 | Frontend pages (routes) | 🔧 Có file route cho tất cả màn hình |
 | Kết nối Frontend ↔ Backend thực tế | ⏳ Chưa rõ mức độ |

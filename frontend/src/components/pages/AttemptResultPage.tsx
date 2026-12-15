@@ -3,25 +3,23 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ArrowLeft, Check, Clock3, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
-import { fetchAttempt } from "@/lib/attempt-api";
+import { createWrongAnswerReview, fetchAttemptResult } from "@/lib/attempt-api";
 import { extractApiError } from "@/lib/api-client";
 import type { Attempt } from "@/types/attempt";
 
 export function AttemptResultPage({ attemptId }: { attemptId: string }) {
-  const navigate = useNavigate();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reviewError, setReviewError] = useState("");
+  const [startingReview, setStartingReview] = useState(false);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const result = await fetchAttempt(attemptId);
-      if (result.status === "IN_PROGRESS") {
-        await navigate({ to: "/exam/$attemptId", params: { attemptId } });
-        return;
-      }
+      const result = await fetchAttemptResult(attemptId);
       setAttempt(result);
       try { localStorage.removeItem(`attempt:${attemptId}`); } catch { /* Ignore unavailable browser storage. */ }
     } catch (cause) {
@@ -29,7 +27,7 @@ export function AttemptResultPage({ attemptId }: { attemptId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [attemptId, navigate]);
+  }, [attemptId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -38,20 +36,36 @@ export function AttemptResultPage({ attemptId }: { attemptId: string }) {
 
   const score = attempt.score ?? 0;
   const correct = attempt.correct_count ?? 0;
+  const wrong = attempt.total_questions - correct;
   const scorePercent = Math.round(score * 10);
   const duration = attempt.duration_seconds ?? 0;
   const minutes = Math.floor(duration / 60);
   const seconds = duration % 60;
 
+  async function startReview() {
+    setStartingReview(true);
+    setReviewError("");
+    try {
+      const review = await createWrongAnswerReview(attemptId);
+      await navigate({ to: "/exam/$attemptId", params: { attemptId: review.attempt_id } });
+    } catch (cause) {
+      setReviewError(extractApiError(cause).message);
+    } finally {
+      setStartingReview(false);
+    }
+  }
+
   return (
     <PageLayout title={attempt.status === "TIMEOUT" ? "Đã hết giờ làm bài" : "Kết quả bài thi"}
       description={attempt.completed_at ? `Hoàn thành ${new Date(attempt.completed_at).toLocaleString("vi-VN")}` : "Kết quả đã được chấm và lưu trên máy chủ."}
-      action={<Button asChild variant="outline"><Link to="/quizzes"><ArrowLeft /> Danh sách bộ đề</Link></Button>}>
-      <div className="grid gap-4 sm:grid-cols-3">
+      action={<><Button disabled={wrong === 0 || startingReview} onClick={() => void startReview()}>{startingReview ? <LoaderCircle className="animate-spin" /> : null}{wrong === 0 ? "Không có câu sai để ôn" : "Ôn tập câu sai"}</Button><Button asChild variant="outline"><Link to="/attempts">Lịch sử làm bài</Link></Button><Button asChild variant="outline"><Link to="/quizzes"><ArrowLeft /> Danh sách bộ đề</Link></Button></>}>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SectionCard><p className="text-xs text-muted-foreground">Điểm số</p><p className="mt-1 text-3xl font-semibold text-ink">{score.toFixed(2)}<span className="text-sm font-normal text-muted-foreground"> / 10</span></p><p className="mt-1 text-xs text-muted-foreground">{scorePercent}%</p></SectionCard>
         <SectionCard><p className="text-xs text-muted-foreground">Số câu đúng</p><p className="mt-1 text-3xl font-semibold text-ink">{correct}<span className="text-sm font-normal text-muted-foreground"> / {attempt.total_questions}</span></p></SectionCard>
+        <SectionCard><p className="text-xs text-muted-foreground">Số câu sai hoặc bỏ trống</p><p className="mt-1 text-3xl font-semibold text-ink">{attempt.total_questions - correct}<span className="text-sm font-normal text-muted-foreground"> câu</span></p></SectionCard>
         <SectionCard><p className="text-xs text-muted-foreground">Thời gian làm</p><p className="mt-1 inline-flex items-center gap-2 text-3xl font-semibold text-ink"><Clock3 className="size-6 text-primary" />{minutes}:{seconds.toString().padStart(2, "0")}</p><p className="mt-1 text-xs text-muted-foreground">{attempt.status === "TIMEOUT" ? "Đã tự động nộp khi hết giờ" : "Đã nộp bài"}</p></SectionCard>
       </div>
+      {reviewError && <SectionCard><div role="alert" className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="size-4" />{reviewError}</div></SectionCard>}
 
       <SectionCard><div className="mb-4"><h2 className="font-semibold text-ink">Xem lại đáp án</h2><p className="mt-1 text-sm text-muted-foreground">Câu hỏi và đáp án được giữ theo snapshot lúc bắt đầu làm bài.</p></div>
         <div className="space-y-4">{attempt.questions.map((question) => {

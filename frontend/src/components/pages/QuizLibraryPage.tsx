@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, FileQuestion, LoaderCircle, Search, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Copy, FileQuestion, LoaderCircle, Search, Sparkles } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { PageLayout, PageTitle, SectionCard } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
 import { fetchSubjects } from "@/lib/subject-api";
 import { extractApiError } from "@/lib/api-client";
-import { fetchSubjectQuizzes } from "@/lib/quiz-api";
+import { duplicateQuiz, fetchSubjectQuizzes } from "@/lib/quiz-api";
 import type { Subject } from "@/types/subject";
 import type { QuizPage, QuizSummary } from "@/types/quiz";
 
@@ -23,6 +23,8 @@ export function QuizLibraryPage() {
   const [result, setResult] = useState<QuizPage | null>(null);
   const [loadingSubjects, setLoadingSubjects] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [copyingId, setCopyingId] = useState<string | null>(null);
+  const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -69,6 +71,23 @@ export function QuizLibraryPage() {
     setSubjectId(value);
   }
 
+  async function copyQuiz(id: string) {
+    setCopyingId(id);
+    setError("");
+    setSuccess("");
+    try {
+      const duplicate = await duplicateQuiz(id);
+      setSuccess(`Đã sao chép thành “${duplicate.title}”.`);
+      if (page === 0) await load();
+      else setPage(0);
+    } catch (cause) {
+      const message = extractApiError(cause).message;
+      setError(message);
+    } finally {
+      setCopyingId(null);
+    }
+  }
+
   return (
     <PageLayout
       title="Bộ đề"
@@ -96,6 +115,7 @@ export function QuizLibraryPage() {
         }>Thư viện bộ đề</PageTitle>
 
         {error && <div role="alert" className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
+        {success && <div role="status" className="mb-4 rounded-xl bg-success-soft p-3 text-sm text-success">{success}</div>}
         {loadingSubjects ? (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Đang tải môn học…</div>
         ) : subjects.length === 0 ? (
@@ -121,7 +141,7 @@ export function QuizLibraryPage() {
                   <th className="px-3 py-3"></th>
                 </tr></thead>
                 <tbody className="divide-y">
-                  {result.content.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} />)}
+                  {result.content.map((quiz) => <QuizRow key={quiz.id} quiz={quiz} onDuplicate={() => void copyQuiz(quiz.id)} copying={copyingId === quiz.id} />)}
                 </tbody>
               </table>
             </div>
@@ -152,7 +172,7 @@ export function QuizLibraryPage() {
   );
 }
 
-function QuizRow({ quiz }: { quiz: QuizSummary }) {
+function QuizRow({ quiz, onDuplicate, copying }: { quiz: QuizSummary; onDuplicate: () => void; copying: boolean }) {
   return (
     <tr>
       <td className="px-3 py-4">
@@ -165,6 +185,9 @@ function QuizRow({ quiz }: { quiz: QuizSummary }) {
       <td className="px-3 py-4 text-ink">{quiz.averageScore === null ? "—" : quiz.averageScore.toFixed(2) + " / 10"}</td>
       <td className="px-3 py-4 text-muted-foreground">{new Date(quiz.createdAt).toLocaleDateString("vi-VN")}</td>
       <td className="px-3 py-4 text-right">
+        <Button variant="ghost" size="sm" onClick={onDuplicate} disabled={copying} aria-label={`Sao chép ${quiz.title}`} title="Sao chép bộ đề">
+          {copying ? <LoaderCircle className="animate-spin" /> : <Copy />}Sao chép
+        </Button>
         <Button asChild variant="ghost" size="sm">
           <Link to="/quizzes/$id" params={{ id: quiz.id }}>Chi tiết <ArrowRight /></Link>
         </Button>

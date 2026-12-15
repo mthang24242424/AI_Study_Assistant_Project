@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -136,6 +137,14 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
 	ResponseEntity<ApiErrorResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException exception) {
 		return error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "Phương thức HTTP không được hỗ trợ");
+	}
+
+	@ExceptionHandler(ResponseStatusException.class)
+	ResponseEntity<ApiErrorResponse> handleResponseStatus(ResponseStatusException exception) {
+		HttpStatusCode status = exception.getStatusCode();
+		String code = status instanceof HttpStatus httpStatus ? httpStatus.name() : "HTTP_" + status.value();
+		String message = exception.getReason() == null ? "Yêu cầu không thể xử lý" : exception.getReason();
+		return error(status, code, message);
 	}
 
 	@ExceptionHandler(AuthenticationException.class)
