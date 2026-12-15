@@ -62,6 +62,7 @@ class ApiExceptionHandlerTest {
 	}
 
 	private static class ValidationRequest {
+		@SuppressWarnings("unused") // MethodParameter resolves this method reflectively in the validation test.
 		void submit(Object request) {
 		}
 	}

@@ -25,6 +25,14 @@ class AIResponseValidatorTest {
 	}
 
 	@Test
+	void rejectsAnswerOutsideTheSupportedOptionKeys() {
+		GeneratedQuestion invalid = new GeneratedQuestion("Q1", Map.of("A", "a", "B", "b", "C", "c", "D", "d"), "E", "Giải thích", null);
+		assertThatThrownBy(() -> validator.validate(List.of(invalid), 1))
+				.isInstanceOf(AIResponseValidationException.class)
+				.hasMessageContaining("correct_answer phải là A, B, C hoặc D");
+	}
+
+	@Test
 	void rejectsDuplicateQuestionsIgnoringCaseAndWhitespace() {
 		assertThatThrownBy(() -> validator.validate(List.of(question("Which?"), question(" which? ")), 5))
 				.isInstanceOf(AIResponseValidationException.class).hasMessageContaining("trùng lặp");

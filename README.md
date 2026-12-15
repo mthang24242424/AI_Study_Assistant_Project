@@ -1,70 +1,155 @@
 # AI Study Assistant
 
-Bộ khung monorepo theo SRS 1.1 và ARCHITECTURE: React + Vite + Ant Design, Spring Boot modular monolith, PostgreSQL, local file storage và Gemini API chỉ được gọi từ backend.
+Ứng dụng web hỗ trợ học tập: quản lý môn học và tài liệu PDF/TXT, sinh câu hỏi bằng Gemini, làm bài và ôn câu sai, theo dõi thống kê, xuất PDF tiếng Việt.
 
-## Thư mục
+## 1. Yêu cầu
 
-- `frontend/` — giao diện, chia theo feature/nghiệp vụ; `app/` cho route/provider/layout, `shared/` cho phần dùng chung.
-- `backend/` — API Spring Boot. Mỗi module nghiệp vụ giữ controller, DTO, service, repository và entity của module đó.
-- `backend/src/main/resources/db/migration/` — migration schema PostgreSQL (Flyway).
-- `storage/uploads/` — file PDF/TXT nội bộ khi chạy local; không phục vụ tĩnh công khai.
-- `docs/` — SRS, kiến trúc và các quyết định triển khai.
-- `work/` — scratch/intermediate, không phải mã nguồn.
+- Windows 10/11 (các lệnh bên dưới dùng PowerShell), Git.
+- Docker Desktop đang chạy.
+- Java 21 JDK (`java -version`).
+- Node.js 22 LTS và npm (`node --version`, `npm --version`).
+- API key Gemini để dùng luồng sinh đề AI. Có thể chạy các phần còn lại khi chưa cấu hình AI.
 
-## Quyết định kiến trúc đã chốt
+## 2. Cài đặt lần đầu trên máy mới
 
-- UI: Ant Design; state: React Context/useState.
-- Auth: JWT trong cookie HttpOnly, SameSite=Lax, Secure trên production; CSRF token qua header.
-- Xóa Subject/Quiz theo soft delete; giữ lịch sử Attempt và snapshot.
-- Attempt review tạo snapshot độc lập từ các câu sai của lượt nguồn.
-- AI preview lưu tạm trong PostgreSQL có owner và thời hạn.
-- Upload ở `storage/uploads/` qua cấu hình `UPLOAD_DIR`, không public.
-- PDF: Apache PDFBox 3.x, nhúng font TrueType hỗ trợ tiếng Việt.
+Mở PowerShell tại thư mục dự án sau khi clone:
 
-## Trình tự triển khai
+```powershell
+git clone <URL_REPOSITORY> ai-study-assistant
+Set-Location .\ai-study-assistant
+Copy-Item .env.example .env
+```
 
-1. Khởi tạo Vite và Spring Boot; thêm cấu hình môi trường mẫu và PostgreSQL/Flyway.
-2. Tạo migration schema theo SRS, bổ sung bảng AI preview, soft-delete và snapshot review.
-3. Triển khai auth/CSRF và kiểm tra quyền sở hữu, sau đó subject/document.
-4. Làm sinh đề AI theo luồng validate → preview → người dùng xác nhận lưu.
-5. Xây quiz, attempt/snapshot/chấm điểm, review, analytics và PDF export.
+Mở `.env` bằng editor và đặt `DB_PASSWORD` cùng `JWT_SECRET` riêng cho máy. `JWT_SECRET` cần tối thiểu 32 ký tự; có thể tạo giá trị ngẫu nhiên bằng:
 
-## Chạy môi trường phát triển (Windows PowerShell)
+```powershell
+$bytes = New-Object byte[] 48
+[System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+[Convert]::ToBase64String($bytes)
+```
 
-Yêu cầu: Git, Java 21, Node.js/npm và Docker Desktop.
+Dán kết quả vào `.env` dưới `JWT_SECRET=`. Điền `GEMINI_API_KEY` nếu cần sinh đề. Không commit hoặc gửi file `.env`.
 
-1. Tạo file môi trường local và khởi động PostgreSQL:
+Khởi động PostgreSQL:
 
-   ```powershell
-   Copy-Item .env.example .env
-   docker compose up -d postgres
-   ```
+```powershell
+docker compose up -d postgres
+docker compose ps
+```
 
-2. Chạy Spring Boot từ thư mục `backend/` (Maven Wrapper tự tải Maven khi cần):
+Chạy backend ở terminal thứ nhất (Flyway tự tạo/cập nhật schema khi khởi động):
 
-   ```powershell
-   Set-Location .\backend
-   .\mvnw.cmd spring-boot:run
-   ```
+```powershell
+Set-Location .\backend
+.\mvnw.cmd spring-boot:run
+```
 
-   Backend chạy tại `http://localhost:8080`; OpenAPI UI ở
-   `http://localhost:8080/swagger-ui.html`.
+Backend: `http://localhost:8081`. Mở Swagger UI tại `http://localhost:8081/swagger-ui.html`; OpenAPI JSON tại `http://localhost:8081/v3/api-docs`.
 
-3. Mở terminal khác để chạy Vite:
+Chạy frontend ở terminal thứ hai:
 
-   ```powershell
-   Set-Location .\frontend
-   npm install
-   npm run dev
-   ```
+```powershell
+Set-Location .\frontend
+npm install
+npm run dev
+```
 
-   Vite chạy tại `http://localhost:5173` và proxy các request `/api` đến
-   Backend trên cổng 8080. Axios client dùng base URL `/api` và gửi cookie
-   cùng request để hỗ trợ auth cookie/CSRF theo kiến trúc.
+Vite: `http://localhost:8080` và proxy `/api` sang backend `localhost:8081`. Đăng ký tài khoản mới trong giao diện.
 
-Không commit `.env`, `storage/uploads/*` hoặc thư mục `target/`. Chỉ đưa
-`.env.example` (không chứa secret thật) vào Git.
+### Cấu hình local
 
-## Bảo mật
+`.env` nằm ở thư mục gốc và được backend đọc khi chạy từ `backend/`. Mặc định `UPLOAD_DIR=../storage/uploads`, tức `storage/uploads/` trong repo. Giữ thư mục này ở ổ đĩa bền vững và không phục vụ nó như static web content. Giới hạn upload hiện tại là 10 MB/tệp.
 
-Không commit secret thật. API key Gemini và JWT secret phải nằm ngoài Git. Backend là nơi kiểm tra ownership, deadline, rate limit và nội dung file.
+## 3. Swagger / OpenAPI (NFR-25)
+
+Swagger UI chia API thành các nhóm: Tài khoản & xác thực, Môn học, Tài liệu, Sinh đề AI, Bộ đề & câu hỏi, Lượt thi & ôn tập, Thống kê, Xuất PDF. JSON OpenAPI có thể tải tại `/v3/api-docs`.
+
+Các endpoint nghiệp vụ cần JWT cookie; request thay đổi dữ liệu cần CSRF header `X-XSRF-TOKEN`. Để xem toàn bộ đặc tả, mở Swagger khi backend đã chạy. Để thực hiện demo end-to-end, dùng giao diện frontend vì frontend tự lấy cookie CSRF và đính kèm thông tin phiên. Kiểm tra nhanh sau khi bật backend:
+
+```powershell
+Invoke-RestMethod http://localhost:8081/v3/api-docs | Select-Object -ExpandProperty paths
+```
+
+## 4. Sao lưu và phục hồi (NFR-27, NFR-28)
+
+PostgreSQL và `storage/uploads/` phải được sao lưu cùng một thời điểm để metadata tài liệu không bị tách khỏi file vật lý. Khi phục hồi, dùng đúng cặp backup database + uploads. Trước backup/restore, dừng backend (Ctrl+C ở terminal đang chạy Spring Boot) để tránh upload hoặc ghi DB trong lúc chụp dữ liệu.
+
+### Tạo backup trên Windows
+
+Chạy từ thư mục gốc repo. Lệnh tạo `database.dump` (định dạng PostgreSQL custom) và `uploads.zip` trong cùng thư mục có timestamp:
+
+```powershell
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$backupDir = Join-Path (Get-Location) "backups/$stamp"
+New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+$container = (docker compose ps -q postgres).Trim()
+if (-not $container) { throw 'PostgreSQL container chưa chạy' }
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/ai-study.dump'
+if ($LASTEXITCODE -ne 0) { throw 'pg_dump thất bại' }
+docker cp "${container}:/tmp/ai-study.dump" (Join-Path $backupDir 'database.dump')
+Compress-Archive -Path .\storage\uploads\* -DestinationPath (Join-Path $backupDir 'uploads.zip') -Force
+Get-ChildItem $backupDir
+```
+
+Lưu cả thư mục backup ra ổ đĩa/máy khác được bảo vệ. Dump database có dữ liệu cá nhân; giới hạn người được truy cập và mã hóa khi chuyển/lưu ngoài máy.
+
+### Phục hồi từ một cặp backup
+
+1. Dừng backend và xác nhận chọn đúng thư mục backup.
+2. Chép `database.dump` vào container rồi phục hồi vào database đã cấu hình trong `.env`:
+
+```powershell
+$backupDir = 'C:\duong-dan\backups\20261215-120000' # sửa thành đúng thư mục backup
+$container = (docker compose ps -q postgres).Trim()
+if (-not (Test-Path (Join-Path $backupDir 'database.dump'))) { throw 'Không tìm thấy database.dump' }
+if (-not (Test-Path (Join-Path $backupDir 'uploads.zip'))) { throw 'Không tìm thấy uploads.zip' }
+docker cp (Join-Path $backupDir 'database.dump') "${container}:/tmp/ai-study.dump"
+docker compose exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB" /tmp/ai-study.dump'
+if ($LASTEXITCODE -ne 0) { throw 'pg_restore thất bại; kiểm tra log trước khi tiếp tục' }
+```
+
+3. Giữ bản `storage/uploads/` hiện tại làm bản dự phòng, sau đó giải nén đúng cặp uploads. Lệnh dưới đây ghi đè file trùng tên trong thư mục đích:
+
+```powershell
+$restoreDir = Join-Path (Get-Location) 'storage\uploads'
+New-Item -ItemType Directory -Path $restoreDir -Force | Out-Null
+Expand-Archive -LiteralPath (Join-Path $backupDir 'uploads.zip') -DestinationPath $restoreDir -Force
+```
+
+4. Khởi động backend, đăng nhập và kiểm tra môn học/tài liệu cùng việc mở nội dung file; kiểm tra lại số lượng file. Không chạy restore lên DB đang có dữ liệu cần giữ. Thử quy trình phục hồi định kỳ trên một DB/checkout riêng.
+
+## 5. Kịch bản demo đồ án
+
+Thời lượng đề xuất: 8–12 phút. Chuẩn bị Docker/PostgreSQL, backend, frontend và `GEMINI_API_KEY`; mở sẵn `docs/demo-samples/`.
+
+1. **Đăng ký/đăng nhập:** tạo tài khoản mới để thể hiện mỗi người dùng có dữ liệu riêng.
+2. **Môn học:** tạo môn “Khoa học môi trường”.
+3. **Upload:** vào tài liệu môn học, tải `docs/demo-samples/moi-truong-viet-nam.txt` hoặc `moi-truong-viet-nam.pdf`; mở phần xem nội dung đã trích xuất.
+4. **Sinh đề AI:** chọn tài liệu/môn vừa tạo, sinh 5 câu mức độ trung bình; xem và xác nhận preview để lưu bộ đề.
+5. **Thi thử:** bắt đầu bộ đề, chọn cố ý sai ít nhất một câu rồi nộp; mở kết quả để xem điểm và đáp án/giải thích.
+6. **Ôn câu sai:** bấm “Ôn tập câu sai”, làm lượt review mới; lượt này lấy snapshot độc lập từ câu sai nguồn.
+7. **Dashboard:** quay lại tổng quan để chỉ số lượt thi, điểm và hoạt động phản ánh dữ liệu tài khoản vừa tạo.
+8. **Xuất PDF:** mở bộ đề, tải cả “Đề trắng” và “Kèm đáp án”; mở PDF kiểm tra dấu tiếng Việt, lựa chọn và đáp án.
+
+Nếu Gemini chưa cấu hình hoặc quota/rate limit đã hết, luồng sinh đề cần API key hoạt động; phần còn lại có thể demo bằng bộ đề đã tạo sẵn. Tài liệu mẫu được thiết kế để nội dung tiếng Việt vượt ngưỡng tối thiểu của API sinh đề. Không dùng tài khoản demo chung nếu cần thể hiện tính riêng tư dữ liệu.
+
+### Dữ liệu mẫu
+
+- `docs/demo-samples/moi-truong-viet-nam.txt`: nội dung nguồn tiếng Việt để upload và sinh quiz.
+- `docs/demo-samples/moi-truong-viet-nam.pdf`: cùng nội dung ở dạng PDF để trình diễn trích xuất PDF.
+
+## 6. Lệnh phát triển thường dùng
+
+```powershell
+# Backend
+Set-Location .\backend
+.\mvnw.cmd spring-boot:run
+.\mvnw.cmd test
+
+# Frontend (terminal riêng)
+Set-Location .\frontend
+npm run dev
+npm run build
+```
+
+Không commit `.env`, `storage/uploads/*`, backup, `target/`, `node_modules/` hoặc output build. `.env.example` chỉ chứa cấu hình mẫu, không chứa secret thật.

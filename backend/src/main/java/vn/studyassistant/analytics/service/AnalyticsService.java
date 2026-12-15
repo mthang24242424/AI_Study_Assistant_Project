@@ -17,6 +17,7 @@ import vn.studyassistant.analytics.dto.AnalyticsOverviewResponse;
 import vn.studyassistant.analytics.dto.AnalyticsProgressPoint;
 import vn.studyassistant.analytics.dto.AnalyticsSubjectResponse;
 import vn.studyassistant.analytics.dto.AnalyticsSubjectResponse.AttemptTypeStats;
+import vn.studyassistant.analytics.dto.CommonMistakeResponse;
 
 @Service
 public class AnalyticsService {
@@ -93,6 +94,30 @@ public class AnalyticsService {
 					rs.getBigDecimal("correct_rate")), userId, subjectId);
 		return new AnalyticsSubjectResponse(subjectId, subjectName, overall.attemptCount(), overall.averageScore(),
 				overall.correctRate(), completeTypes);
+	}
+
+	@Transactional(readOnly = true)
+	public List<CommonMistakeResponse> commonMistakes(UUID userId) {
+		return jdbcTemplate.query("""
+				SELECT q.id AS question_id, q.content AS question_text,
+					COALESCE(NULLIF(btrim(q.source_reference), ''), 'Chưa phân loại') AS topic,
+					count(*) AS answer_count,
+					count(*) FILTER (WHERE aa.selected_option IS DISTINCT FROM aa.correct_answer_snapshot) AS wrong_count,
+					round(100.0 * count(*) FILTER (WHERE aa.selected_option IS DISTINCT FROM aa.correct_answer_snapshot) / count(*), 1) AS wrong_rate
+				FROM attempt_answers aa
+				JOIN attempts a ON a.id = aa.attempt_id
+				JOIN questions q ON q.id = aa.question_id
+				JOIN quizzes quiz ON quiz.id = q.quiz_id
+				JOIN subjects s ON s.id = quiz.subject_id
+				WHERE a.user_id = ? AND a.attempt_type = 'NORMAL'
+					AND a.status IN ('COMPLETED', 'TIMEOUT')
+				GROUP BY q.id, q.content, q.source_reference
+				HAVING count(*) FILTER (WHERE aa.selected_option IS DISTINCT FROM aa.correct_answer_snapshot) > 0
+				ORDER BY wrong_count DESC, wrong_rate DESC, answer_count DESC
+				LIMIT 10
+				""", (rs, row) -> new CommonMistakeResponse(rs.getObject("question_id", UUID.class),
+					rs.getString("question_text"), rs.getString("topic"), rs.getLong("answer_count"),
+					rs.getLong("wrong_count"), rs.getBigDecimal("wrong_rate")), userId);
 	}
 
 	private String requireOwnedActiveSubject(UUID userId, UUID subjectId) {

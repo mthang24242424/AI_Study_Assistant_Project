@@ -50,7 +50,7 @@ class DocumentExtractionServiceTest {
 		DocumentUploadException encodingException = assertThrows(
 				DocumentUploadException.class,
 				() -> extractionService.validateAndExtract(invalidUtf8));
-		assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, encodingException.getStatus());
+		assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, encodingException.getStatus());
 
 		MockMultipartFile oversized = new MockMultipartFile(
 				"file", "large.txt", "text/plain", new byte[(int) DocumentExtractionService.MAX_FILE_SIZE + 1]);
@@ -89,7 +89,7 @@ class DocumentExtractionServiceTest {
 		DocumentUploadException exception = assertThrows(
 				DocumentUploadException.class,
 				() -> extractionService.validateAndExtract(new MockMultipartFile("file", "scan.pdf", "application/pdf", scannedPdf)));
-		assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, exception.getStatus());
+		assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, exception.getStatus());
 		assertEquals("NO_EXTRACTABLE_TEXT", exception.getCode());
 	}
 }

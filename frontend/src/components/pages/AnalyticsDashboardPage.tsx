@@ -4,7 +4,7 @@ import { Activity, AlertCircle, BookOpen, ClipboardCheck, LoaderCircle, Target }
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { PageLayout, SectionCard, StatCard } from "@/components/layout/PageLayout";
-import { fetchAnalyticsOverview, fetchAnalyticsProgress, fetchSubjectAnalytics, type AnalyticsOverview, type AnalyticsProgressPoint, type AnalyticsSubject } from "@/lib/analytics-api";
+import { fetchAnalyticsOverview, fetchAnalyticsProgress, fetchSubjectAnalytics, fetchCommonMistakes, type AnalyticsOverview, type AnalyticsProgressPoint, type AnalyticsSubject, type CommonMistake } from "@/lib/analytics-api";
 import { fetchSubjects } from "@/lib/subject-api";
 import { extractApiError } from "@/lib/api-client";
 import type { Subject } from "@/types/subject";
@@ -20,6 +20,7 @@ export function AnalyticsDashboardPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [subjectStats, setSubjectStats] = useState<AnalyticsSubject[]>([]);
   const [progress, setProgress] = useState<AnalyticsProgressPoint[]>([]);
+  const [commonMistakes, setCommonMistakes] = useState<CommonMistake[]>([]);
   const [subjectId, setSubjectId] = useState("");
   const [attemptType, setAttemptType] = useState("");
   const [loading, setLoading] = useState(true);
@@ -29,9 +30,10 @@ export function AnalyticsDashboardPage() {
     setLoading(true);
     setError("");
     try {
-      const [summary, subjectList] = await Promise.all([fetchAnalyticsOverview(), fetchSubjects()]);
+      const [summary, subjectList, mistakes] = await Promise.all([fetchAnalyticsOverview(), fetchSubjects(), fetchCommonMistakes()]);
       setOverview(summary);
       setSubjects(subjectList);
+      setCommonMistakes(mistakes);
       const stats = await Promise.all(subjectList.map((subject) => fetchSubjectAnalytics(subject.id)));
       setSubjectStats(stats);
     } catch (cause) {
@@ -80,6 +82,10 @@ export function AnalyticsDashboardPage() {
       <SectionCard>
         <div className="mb-4 flex items-center justify-between gap-2"><div><h2 className="font-semibold text-ink">Thống kê theo môn</h2><p className="mt-1 text-sm text-muted-foreground">Phân biệt kết quả thi thường và ôn câu sai.</p></div><Link to="/subjects" className="text-sm font-medium text-primary">Danh sách môn</Link></div>
         {!subjectStats.length ? <p className="py-8 text-center text-sm text-muted-foreground">Bạn chưa có môn học nào.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 pr-3 font-medium">Môn học</th><th className="pb-3 pr-3 font-medium">Tất cả lượt</th><th className="pb-3 pr-3 font-medium">Điểm TB</th><th className="pb-3 pr-3 font-medium">Tỷ lệ đúng</th><th className="pb-3 pr-3 font-medium">Lượt thường</th><th className="pb-3 font-medium">Ôn câu sai</th></tr></thead><tbody>{subjectStats.map((stat) => { const normal = stat.by_attempt_type.find((item) => item.attempt_type === "NORMAL"); const review = stat.by_attempt_type.find((item) => item.attempt_type === "WRONG_ANSWER_REVIEW"); return <tr key={stat.subject_id} className="border-b last:border-0"><td className="py-4 pr-3 font-medium text-ink">{stat.subject_name}</td><td className="py-4 pr-3">{stat.attempt_count}</td><td className="py-4 pr-3">{stat.average_score == null ? "—" : `${Number(stat.average_score).toFixed(2)} / 10`}</td><td className="py-4 pr-3">{stat.correct_rate == null ? "—" : `${Number(stat.correct_rate).toFixed(1)}%`}</td><td className="py-4 pr-3">{normal?.attempt_count ?? 0} <span className="text-xs text-muted-foreground">· {normal?.average_score == null ? "—" : `${Number(normal.average_score).toFixed(2)} điểm`}</span></td><td className="py-4">{review?.attempt_count ?? 0} <span className="text-xs text-muted-foreground">· {review?.average_score == null ? "—" : `${Number(review.average_score).toFixed(2)} điểm`}</span></td></tr>; })}</tbody></table></div>}
+      </SectionCard>
+      <SectionCard>
+        <div className="mb-4"><h2 className="font-semibold text-ink">Câu hỏi thường trả lời sai</h2><p className="mt-1 text-sm text-muted-foreground">Tổng hợp từ các lượt thi thường đã chấm; cần có ít nhất một câu trả lời sai.</p></div>
+        {!commonMistakes.length ? <p className="py-8 text-center text-sm text-muted-foreground">Chưa đủ dữ liệu để tổng hợp câu hỏi thường sai.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 pr-3 font-medium">Câu hỏi</th><th className="pb-3 pr-3 font-medium">Chủ đề / nguồn</th><th className="pb-3 pr-3 font-medium">Lần trả lời</th><th className="pb-3 pr-3 font-medium">Trả lời sai</th><th className="pb-3 font-medium">Tỷ lệ sai</th></tr></thead><tbody>{commonMistakes.map((item) => <tr key={item.question_id} className="border-b last:border-0"><td className="max-w-lg py-4 pr-3 font-medium text-ink">{item.question_text}</td><td className="py-4 pr-3 text-muted-foreground">{item.topic}</td><td className="py-4 pr-3">{item.answer_count}</td><td className="py-4 pr-3">{item.wrong_count}</td><td className="py-4">{Number(item.wrong_rate).toFixed(1)}%</td></tr>)}</tbody></table></div>}
       </SectionCard>
     </>}
   </PageLayout>;

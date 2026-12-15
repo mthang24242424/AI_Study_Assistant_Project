@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.format.annotation.DateTimeFormat;
 
@@ -25,6 +26,7 @@ import vn.studyassistant.attempt.service.AttemptEngineService;
 
 @Validated
 @RestController
+@Tag(name = "06. Lượt thi & ôn tập")
 public class AttemptEngineController {
 	private final AttemptEngineService service;
 	public AttemptEngineController(AttemptEngineService service) { this.service = service; }

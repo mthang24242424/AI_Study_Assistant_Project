@@ -259,14 +259,18 @@ public class AttemptEngineService {
 				SELECT count(*) FROM attempt_answers
 				WHERE attempt_id = ? AND selected_option = correct_answer_snapshot
 				""", Integer.class, attempt.id());
-		BigDecimal score = BigDecimal.valueOf(correct).multiply(BigDecimal.TEN)
-				.divide(BigDecimal.valueOf(attempt.totalQuestions()), 2, RoundingMode.HALF_UP);
+		BigDecimal score = calculateScore(correct, attempt.totalQuestions());
 		Instant completedAt = now.isAfter(attempt.deadlineAt()) ? attempt.deadlineAt() : now;
 		int duration = (int) Math.max(0, Duration.between(attempt.startedAt(), completedAt).toSeconds());
 		jdbcTemplate.update("""
 				UPDATE attempts SET status = ?, completed_at = ?, score = ?, correct_count = ?, duration_seconds = ?
 				WHERE id = ? AND status = 'IN_PROGRESS'
 				""", terminalStatus, Timestamp.from(completedAt), score, correct, duration, attempt.id());
+	}
+
+	static BigDecimal calculateScore(int correct, int totalQuestions) {
+		return BigDecimal.valueOf(correct).multiply(BigDecimal.TEN)
+				.divide(BigDecimal.valueOf(totalQuestions), 2, RoundingMode.HALF_UP);
 	}
 
 	private AttemptResponse response(Attempt attempt) {
