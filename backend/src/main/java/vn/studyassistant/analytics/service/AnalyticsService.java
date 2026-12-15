@@ -1,0 +1,116 @@
+package vn.studyassistant.analytics.service;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import vn.studyassistant.analytics.dto.AnalyticsOverviewResponse;
+import vn.studyassistant.analytics.dto.AnalyticsProgressPoint;
+import vn.studyassistant.analytics.dto.AnalyticsSubjectResponse;
+import vn.studyassistant.analytics.dto.AnalyticsSubjectResponse.AttemptTypeStats;
+
+@Service
+public class AnalyticsService {
+	private static final Set<String> ATTEMPT_TYPES = Set.of("NORMAL", "WRONG_ANSWER_REVIEW");
+	private final JdbcTemplate jdbcTemplate;
+
+	public AnalyticsService(JdbcTemplate jdbcTemplate) {
+		this.jdbcTemplate = jdbcTemplate;
+	}
+
+	@Transactional(readOnly = true)
+	public AnalyticsOverviewResponse overview(UUID userId) {
+		Long subjects = jdbcTemplate.queryForObject("""
+				SELECT count(*) FROM subjects WHERE user_id = ? AND deleted_at IS NULL
+				""", Long.class, userId);
+		Long quizzes = jdbcTemplate.queryForObject("""
+				SELECT count(*) FROM quizzes q JOIN subjects s ON s.id = q.subject_id
+				WHERE s.user_id = ? AND s.deleted_at IS NULL AND q.deleted_at IS NULL
+				""", Long.class, userId);
+		OverviewAttempts attempts = jdbcTemplate.queryForObject("""
+				SELECT count(*) AS attempt_count, avg(score) AS average_score
+				FROM attempts WHERE user_id = ? AND status IN ('COMPLETED', 'TIMEOUT') AND score IS NOT NULL
+				""", (rs, row) -> new OverviewAttempts(rs.getLong("attempt_count"), rs.getBigDecimal("average_score")), userId);
+		return new AnalyticsOverviewResponse(subjects == null ? 0 : subjects, quizzes == null ? 0 : quizzes,
+				attempts.attemptCount(), attempts.averageScore());
+	}
+
+	@Transactional(readOnly = true)
+	public List<AnalyticsProgressPoint> progress(UUID userId, UUID subjectId, String attemptType) {
+		validateAttemptType(attemptType);
+		if (subjectId != null) requireOwnedActiveSubject(userId, subjectId);
+		return jdbcTemplate.query("""
+				SELECT a.id AS attempt_id, s.id AS subject_id, s.name AS subject_name, a.attempt_type,
+					a.completed_at AS date, a.score
+				FROM attempts a
+				JOIN quizzes q ON q.id = a.quiz_id
+				JOIN subjects s ON s.id = q.subject_id
+				WHERE a.user_id = ? AND a.status IN ('COMPLETED', 'TIMEOUT') AND a.score IS NOT NULL
+					AND (CAST(? AS uuid) IS NULL OR s.id = ?)
+					AND (CAST(? AS varchar) IS NULL OR a.attempt_type = ?)
+				ORDER BY a.completed_at ASC, a.id ASC
+				""", (rs, row) -> new AnalyticsProgressPoint(rs.getObject("attempt_id", UUID.class),
+					rs.getObject("subject_id", UUID.class), rs.getString("subject_name"), rs.getString("attempt_type"),
+					rs.getTimestamp("date").toInstant(), rs.getBigDecimal("score")),
+				subjectId, subjectId, attemptType, attemptType);
+	}
+
+	@Transactional(readOnly = true)
+	public AnalyticsSubjectResponse subject(UUID userId, UUID subjectId) {
+		String subjectName = requireOwnedActiveSubject(userId, subjectId);
+		List<AttemptTypeStats> byType = jdbcTemplate.query("""
+				SELECT a.attempt_type, count(*) AS attempt_count, avg(a.score) AS average_score,
+					CASE WHEN sum(a.total_questions) = 0 THEN NULL
+						ELSE round(100.0 * sum(a.correct_count) / sum(a.total_questions), 2) END AS correct_rate
+				FROM attempts a JOIN quizzes q ON q.id = a.quiz_id
+				WHERE a.user_id = ? AND q.subject_id = ?
+					AND a.status IN ('COMPLETED', 'TIMEOUT') AND a.score IS NOT NULL
+				GROUP BY a.attempt_type ORDER BY a.attempt_type
+				""", (rs, row) -> new AttemptTypeStats(rs.getString("attempt_type"), rs.getLong("attempt_count"),
+					rs.getBigDecimal("average_score"), rs.getBigDecimal("correct_rate")), userId, subjectId);
+		List<AttemptTypeStats> completeTypes = new ArrayList<>();
+		for (String type : List.of("NORMAL", "WRONG_ANSWER_REVIEW")) {
+			completeTypes.add(byType.stream().filter(value -> value.attemptType().equals(type)).findFirst()
+					.orElse(new AttemptTypeStats(type, 0, null, null)));
+		}
+		OverallSubjectStats overall = jdbcTemplate.queryForObject("""
+				SELECT count(*) AS attempt_count, avg(a.score) AS average_score,
+					CASE WHEN sum(a.total_questions) = 0 THEN NULL
+						ELSE round(100.0 * sum(a.correct_count) / sum(a.total_questions), 2) END AS correct_rate
+				FROM attempts a JOIN quizzes q ON q.id = a.quiz_id
+				WHERE a.user_id = ? AND q.subject_id = ?
+					AND a.status IN ('COMPLETED', 'TIMEOUT') AND a.score IS NOT NULL
+				""", (rs, row) -> new OverallSubjectStats(rs.getLong("attempt_count"), rs.getBigDecimal("average_score"),
+					rs.getBigDecimal("correct_rate")), userId, subjectId);
+		return new AnalyticsSubjectResponse(subjectId, subjectName, overall.attemptCount(), overall.averageScore(),
+				overall.correctRate(), completeTypes);
+	}
+
+	private String requireOwnedActiveSubject(UUID userId, UUID subjectId) {
+		try {
+			return jdbcTemplate.queryForObject("""
+					SELECT name FROM subjects WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+					""", String.class, subjectId, userId);
+		} catch (EmptyResultDataAccessException exception) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy môn học");
+		}
+	}
+
+	private void validateAttemptType(String attemptType) {
+		if (attemptType != null && !ATTEMPT_TYPES.contains(attemptType)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại lượt thi không hợp lệ");
+		}
+	}
+
+	private record OverviewAttempts(long attemptCount, BigDecimal averageScore) { }
+	private record OverallSubjectStats(long attemptCount, BigDecimal averageScore, BigDecimal correctRate) { }
+}

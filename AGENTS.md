@@ -128,7 +128,7 @@ npm run build
 | Quiz/Question management | ✅ API danh sách phân trang, chi tiết owner, cập nhật metadata, xóa mềm bảo toàn snapshot và thống kê lượt thi/điểm; owner sửa/xóa câu hỏi, chặn xóa câu cuối, giữ nguyên attempt snapshots; frontend danh sách/lọc môn/chi tiết/sửa/xóa quiz và câu hỏi |
 | Attempt — làm bài, kết quả & lịch sử | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT/nộp idempotent, API kết quả chi tiết và lịch sử phân trang/lọc; frontend `/exam/:attemptId`, `/attempts/:id/result` và `/attempts` |
 | Review snapshot (ôn tập câu sai) | 🔧 Có cấu trúc module |
-| Analytics | 🔧 Có route frontend, backend chưa rõ |
+| Analytics | ✅ API overview/progress/thống kê theo môn; dashboard có KPI, biểu đồ lọc môn/loại lượt và bảng tách NORMAL/WRONG_ANSWER_REVIEW |
 | PDF export (Apache PDFBox, font tiếng Việt) | 🔧 Có cấu trúc module |
 | Frontend pages (routes) | 🔧 Có file route cho tất cả màn hình |
 | Kết nối Frontend ↔ Backend thực tế | ⏳ Chưa rõ mức độ |

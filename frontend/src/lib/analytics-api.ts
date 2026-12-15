@@ -1,0 +1,43 @@
+import { apiClient } from "@/lib/api-client";
+
+export interface AnalyticsOverview {
+  subject_count: number;
+  quiz_count: number;
+  completed_attempt_count: number;
+  average_score: number | null;
+}
+
+export interface AnalyticsProgressPoint {
+  attempt_id: string;
+  subject_id: string;
+  subject_name: string;
+  attempt_type: "NORMAL" | "WRONG_ANSWER_REVIEW";
+  date: string;
+  score: number;
+}
+
+export interface AnalyticsSubject {
+  subject_id: string;
+  subject_name: string;
+  attempt_count: number;
+  average_score: number | null;
+  correct_rate: number | null;
+  by_attempt_type: {
+    attempt_type: "NORMAL" | "WRONG_ANSWER_REVIEW";
+    attempt_count: number;
+    average_score: number | null;
+    correct_rate: number | null;
+  }[];
+}
+
+export async function fetchAnalyticsOverview(): Promise<AnalyticsOverview> {
+  return (await apiClient.get<AnalyticsOverview>("/analytics/overview")).data;
+}
+
+export async function fetchAnalyticsProgress(filters: { subjectId?: string; attemptType?: string }): Promise<AnalyticsProgressPoint[]> {
+  return (await apiClient.get<AnalyticsProgressPoint[]>("/analytics/progress", { params: filters })).data;
+}
+
+export async function fetchSubjectAnalytics(id: string): Promise<AnalyticsSubject> {
+  return (await apiClient.get<AnalyticsSubject>(`/analytics/subjects/${id}`)).data;
+}
