@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DocumentsPage } from "@/components/pages/DocumentsPage";
+
+const api = vi.hoisted(() => ({
+  fetchSubjects: vi.fn(),
+  createSubject: vi.fn(),
+  fetchSubjectDocuments: vi.fn(),
+  uploadSubjectDocument: vi.fn(),
+  fetchDocumentContent: vi.fn(),
+  deleteDocument: vi.fn(),
+  detectSubjectFromFile: vi.fn(),
+}));
+
+vi.mock("@/lib/subject-api", () => ({
+  fetchSubjects: api.fetchSubjects,
+  createSubject: api.createSubject,
+  deleteSubject: vi.fn(),
+}));
+
+vi.mock("@/lib/subject-detect", () => ({
+  detectSubjectFromFile: api.detectSubjectFromFile,
+}));
+
+vi.mock("@/lib/document-api", () => ({
+  fetchSubjectDocuments: api.fetchSubjectDocuments,
+  uploadSubjectDocument: api.uploadSubjectDocument,
+  fetchDocumentContent: api.fetchDocumentContent,
+  deleteDocument: api.deleteDocument,
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    search,
+    children,
+    ...props
+  }: {
+    to: string;
+    search?: Record<string, string>;
+    children: ReactNode;
+  }) => {
+    const query = search ? `?${new URLSearchParams(search).toString()}` : "";
+    return (
+      <a href={`${to}${query}`} {...props}>
+        {children}
+      </a>
+    );
+  },
+}));
+
+vi.mock("@/components/layout/PageLayout", () => ({
+  PageLayout: ({
+    title,
+    description,
+    action,
+    children,
+  }: {
+    title: string;
+    description: string;
+    action: ReactNode;
+    children: ReactNode;
+  }) => (
+    <main>
+      <header>
+        <h1>{title}</h1>
+        <p>{description}</p>
+        {action}
+      </header>
+      {children}
+    </main>
+  ),
+  SectionCard: ({ children }: { children: ReactNode }) => <section>{children}</section>,
+  StatCard: ({ label, value }: { label: string; value: string }) => (
+    <div>
+      {label}: {value}
+    </div>
+  ),
+}));
+
+const subject = {
+  id: "subject-1",
+  name: "Cơ sở dữ liệu",
+  description: "SQL và thiết kế lược đồ",
+  document_count: 1,
+  quiz_count: 0,
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+};
+
+const doc = {
+  id: "doc-1",
+  subject_id: "subject-1",
+  title: "Chuẩn hóa CSDL",
+  file_name: "chuan-hoa.pdf",
+  file_type: "PDF" as const,
+  file_size: 4096,
+  created_at: "2026-12-02T00:00:00Z",
+  updated_at: "2026-12-02T00:00:00Z",
+};
+
+describe("DocumentsPage", () => {
+  beforeEach(() => {
+    api.fetchSubjects.mockResolvedValue([subject]);
+    api.fetchSubjectDocuments.mockResolvedValue([doc]);
+    api.uploadSubjectDocument.mockResolvedValue(doc);
+    api.fetchDocumentContent.mockResolvedValue("Nội dung chuẩn 1NF, 2NF, 3NF");
+    api.deleteDocument.mockResolvedValue(undefined);
+    api.detectSubjectFromFile.mockResolvedValue({
+      detection: {
+        matched_subject_id: "subject-1",
+        suggested_subject_name: "Cơ sở dữ liệu",
+        field: "Công nghệ thông tin",
+        confidence: "HIGH",
+        source: "KEYWORD",
+        reason: "Khớp môn Cơ sở dữ liệu",
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("renders real documents and links each row to AI quiz generation", async () => {
+    render(<DocumentsPage />);
+
+    expect(await screen.findByText("chuan-hoa.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cơ sở dữ liệu" })).toHaveAttribute(
+      "href",
+      "/subjects/$id",
+    );
+    const aiLinks = screen.getAllByRole("link", { name: /Tạo đề AI$/i });
+    expect(aiLinks.some((link) => link.getAttribute("href") === "/quiz-generator?subjectId=subject-1&documentId=doc-1")).toBe(true);
+  });
+
+  it("filters documents by search query", async () => {
+    render(<DocumentsPage />);
+    await screen.findByText("chuan-hoa.pdf");
+
+    fireEvent.change(screen.getByLabelText("Tìm tài liệu"), {
+      target: { value: "không tồn tại" },
+    });
+
+    expect(screen.getByText("Không tìm thấy tài liệu phù hợp")).toBeInTheDocument();
+  });
+
+  it("uploads a file through the upload dialog and shows AI shortcut", async () => {
+    api.fetchSubjectDocuments.mockResolvedValueOnce([]).mockResolvedValue([doc]);
+    render(<DocumentsPage />);
+    await screen.findByText("Chưa có tài liệu nào được tải lên");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tải tài liệu" }));
+    const file = new File(["%PDF-1.7"], "chuan-hoa.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, DOCX hoặc TXT"), {
+      target: { files: [file] },
+    });
+    await screen.findByText(/Nhận diện: Cơ sở dữ liệu/);
+    fireEvent.click(screen.getByRole("button", { name: "Tải lên" }));
+
+    await waitFor(() => expect(api.uploadSubjectDocument).toHaveBeenCalledWith("subject-1", file));
+    expect(await screen.findByText(/Đã tải lên “Chuẩn hóa CSDL”/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Tạo đề AI từ tài liệu này/ })).toHaveAttribute(
+      "href",
+      "/quiz-generator?subjectId=subject-1&documentId=doc-1",
+    );
+  });
+
+  it("previews content and deletes a document", async () => {
+    render(<DocumentsPage />);
+    await screen.findByText("chuan-hoa.pdf");
+
+    fireEvent.click(screen.getByRole("button", { name: "Xem nội dung Chuẩn hóa CSDL" }));
+    expect(await screen.findByText("Nội dung chuẩn 1NF, 2NF, 3NF")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Xóa Chuẩn hóa CSDL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xóa tài liệu" }));
+
+    await waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith("doc-1"));
+  });
+});

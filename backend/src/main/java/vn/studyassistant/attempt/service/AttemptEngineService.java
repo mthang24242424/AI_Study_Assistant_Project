@@ -114,14 +114,19 @@ public class AttemptEngineService {
 		if (from != null && to != null && from.isAfter(to)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoảng thời gian không hợp lệ");
 		}
-		if (attemptType != null && !Set.of("NORMAL", "WRONG_ANSWER_REVIEW").contains(attemptType)) {
+		if (attemptType != null && !attemptType.isBlank() && !Set.of("NORMAL", "WRONG_ANSWER_REVIEW").contains(attemptType)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại lượt thi không hợp lệ");
 		}
+		String normalizedAttemptType = (attemptType == null || attemptType.isBlank()) ? null : attemptType;
 		String filters = " AND (CAST(? AS uuid) IS NULL OR q.subject_id = ?) AND (CAST(? AS uuid) IS NULL OR a.quiz_id = ?)"
 				+ " AND (CAST(? AS timestamptz) IS NULL OR a.started_at >= ?) AND (CAST(? AS timestamptz) IS NULL OR a.started_at <= ?)"
 				+ " AND (CAST(? AS varchar) IS NULL OR a.attempt_type = ?)";
-		Object[] filterParams = {subjectId, subjectId, quizId, quizId, from, from == null ? null : Timestamp.from(from),
-				to, to == null ? null : Timestamp.from(to), attemptType, attemptType};
+		Object[] filterParams = {
+				subjectId == null ? null : subjectId.toString(), subjectId,
+				quizId == null ? null : quizId.toString(), quizId,
+				from == null ? null : Timestamp.from(from), from == null ? null : Timestamp.from(from),
+				to == null ? null : Timestamp.from(to), to == null ? null : Timestamp.from(to),
+				normalizedAttemptType, normalizedAttemptType};
 		String fromSql = "FROM attempts a JOIN quizzes q ON q.id = a.quiz_id JOIN subjects s ON s.id = q.subject_id "
 				+ "WHERE a.user_id = ?" + filters;
 		Object[] params = new Object[filterParams.length + 1];

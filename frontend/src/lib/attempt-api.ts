@@ -49,9 +49,14 @@ export async function fetchAttemptHistory(params: {
   to?: string;
   attemptType?: string;
 }): Promise<AttemptHistoryPage> {
-  const query = { ...params };
-  if (query.from) query.from = new Date(query.from).toISOString();
-  if (query.to) query.to = new Date(query.to).toISOString();
+  const query: Record<string, unknown> = {};
+  if (params.page !== undefined) query["page"] = params.page;
+  if (params.size !== undefined) query["size"] = params.size;
+  if (params.subjectId) query["subjectId"] = params.subjectId;
+  if (params.quizId) query["quizId"] = params.quizId;
+  if (params.from) query["from"] = new Date(params.from).toISOString();
+  if (params.to) query["to"] = new Date(params.to).toISOString();
+  if (params.attemptType) query["attemptType"] = params.attemptType;
   const response = await apiClient.get<AttemptHistoryPage>("/attempts", { params: query });
   return response.data;
 }

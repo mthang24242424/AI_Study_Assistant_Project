@@ -1,3 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { SubjectDetailPage } from "@/components/pages/SubjectPages";
-export const Route = createFileRoute("/subject-details")({ component: SubjectDetailPage });
+import { createFileRoute, redirect } from "@tanstack/react-router";
+
+export const Route = createFileRoute("/subject-details")({
+  beforeLoad: () => {
+    throw redirect({ to: "/subjects" });
+  },
+});

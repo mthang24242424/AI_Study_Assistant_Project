@@ -43,7 +43,7 @@ class QuizGenerationServiceTest {
 		GenerateQuizRequest request = request("x".repeat(149));
 
 		assertThatThrownBy(() -> service.generate(userId, request)).isInstanceOf(InvalidSourceLengthException.class);
-		verify(rateLimit, never()).acquire(userId);
+		verify(rateLimit, never()).checkAndReserve(userId);
 		verify(client, never()).generate(org.mockito.ArgumentMatchers.any());
 	}
 
@@ -61,16 +61,17 @@ class QuizGenerationServiceTest {
 
 		service.generate(userId, request);
 
-		org.mockito.InOrder order = org.mockito.Mockito.inOrder(rateLimit, client);
-		order.verify(rateLimit).acquire(userId);
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(rateLimit, client, rateLimit);
+		order.verify(rateLimit).checkAndReserve(userId);
 		order.verify(client).generate(org.mockito.ArgumentMatchers.any());
+		order.verify(rateLimit).commitSuccess(userId);
 	}
 
 	@Test
 	void rejectsTextOverMaximum() {
 		GenerateQuizRequest request = request("x".repeat(15_001));
 		assertThatThrownBy(() -> service.generate(userId, request)).isInstanceOf(InvalidSourceLengthException.class);
-		verify(rateLimit, never()).acquire(userId);
+		verify(rateLimit, never()).checkAndReserve(userId);
 	}
 
 	@Test

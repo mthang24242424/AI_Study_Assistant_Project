@@ -4,15 +4,115 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
 import { useAuth } from "@/hooks/use-auth";
 import { extractApiError } from "@/lib/api-client";
+import { loadStudyPreferences, saveStudyPreferences, type StudyPreferences } from "@/lib/study-preferences";
+import { DIFFICULTIES, isDifficulty, parseQuestionCount } from "@/components/pages/QuizGenerationComponents";
 
 export function SettingsPage() {
+  const [prefs, setPrefs] = useState<StudyPreferences>(() => loadStudyPreferences());
+  const [savedNotice, setSavedNotice] = useState("");
+
+  function updatePrefs(patch: Partial<StudyPreferences>) {
+    setPrefs((current) => {
+      const next = { ...current, ...patch };
+      saveStudyPreferences(next);
+      return next;
+    });
+    setSavedNotice("Đã lưu tùy chọn học tập trên trình duyệt.");
+  }
+
   return (
-    <PageLayout title="Settings" description="Manage your profile and study preferences.">
-      <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)]"><nav className="flex gap-2 overflow-auto xl:flex-col"><a href="#profile" className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-medium text-primary"><UserRound className="size-4" /> Profile</a><a href="#preferences" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><Palette className="size-4" /> Preferences</a><a href="#notifications" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><Bell className="size-4" /> Notifications</a><a href="#security" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><LockKeyhole className="size-4" /> Security</a></nav>
-        <div className="space-y-5"><ProfileSection />
-          <SectionCard id="preferences"><h2 className="font-semibold text-ink">Study preferences</h2><p className="mt-1 text-sm text-muted-foreground">A few defaults for your learning space.</p><div className="mt-4 divide-y divide-border">{[{ title: "Weekly study goal", sub: "Hours you would like to study each week", value: "12 hours" }, { title: "Default quiz length", sub: "Starting question count for new quizzes", value: "10 questions" }, { title: "Language", sub: "Language used across the interface", value: "English" }].map((item) => <div key={item.title} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="text-sm font-medium text-ink">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.sub}</p></div><select className="rounded-xl border bg-card px-3 py-2 text-sm text-ink"><option>{item.value}</option></select></div>)}</div><p className="mt-4 flex items-center gap-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><Globe2 className="size-4" /> Your time zone helps organize your study activity.</p></SectionCard>
-          <SectionCard id="notifications"><h2 className="font-semibold text-ink">Notifications</h2><div className="mt-3 space-y-3">{["Study reminders", "Weekly progress summary", "New quiz suggestions"].map((item, index) => <label key={item} className="flex items-center gap-3 rounded-xl border p-3"><input type="checkbox" defaultChecked={index < 2} className="size-4 accent-[var(--primary)]" /><span className="flex-1 text-sm text-ink">{item}</span><Check className="size-4 text-success" /></label>)}</div></SectionCard>
-          <SectionCard id="security"><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-info-soft text-info"><LockKeyhole className="size-5" /></span><div><h2 className="font-semibold text-ink">Account security</h2><p className="mt-1 text-xs text-muted-foreground">Your account is protected with a password.</p></div></div><button type="button" className="mt-4 rounded-xl border px-4 py-2.5 text-sm font-medium text-ink">Change password</button></SectionCard>
+    <PageLayout title="Cài đặt" description="Quản lý hồ sơ cá nhân và các tùy chọn ôn tập mặc định.">
+      <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)]">
+        <nav className="flex gap-2 overflow-auto xl:flex-col">
+          <a href="#profile" className="flex shrink-0 items-center gap-2 rounded-xl bg-accent px-4 py-3 text-sm font-medium text-primary"><UserRound className="size-4" /> Hồ sơ</a>
+          <a href="#preferences" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><Palette className="size-4" /> Tùy chọn ôn tập</a>
+          <a href="#notifications" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><Bell className="size-4" /> Thông báo</a>
+          <a href="#security" className="flex shrink-0 items-center gap-2 rounded-xl px-4 py-3 text-sm text-muted-foreground hover:bg-card"><LockKeyhole className="size-4" /> Bảo mật</a>
+        </nav>
+        <div className="space-y-5">
+          <ProfileSection />
+          <SectionCard id="preferences">
+            <h2 className="font-semibold text-ink">Tùy chọn tạo đề & ôn tập</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Giá trị mặc định được áp dụng tự động khi bạn tạo bộ đề bằng AI.</p>
+            <div className="mt-4 divide-y divide-border">
+              <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div>
+                  <p className="text-sm font-medium text-ink">Mục tiêu học mỗi tuần</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Số giờ luyện tập mong muốn hàng tuần</p>
+                </div>
+                <select
+                  aria-label="Mục tiêu học mỗi tuần"
+                  value={prefs.weeklyGoalHours}
+                  onChange={(event) => updatePrefs({ weeklyGoalHours: Number(event.target.value) })}
+                  className="rounded-xl border bg-card px-3 py-2 text-sm text-ink"
+                >
+                  {[5, 10, 15, 20].map((hours) => <option key={hours} value={hours}>{hours} giờ / tuần</option>)}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div>
+                  <p className="text-sm font-medium text-ink">Số câu hỏi mặc định</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Số lượng câu khởi tạo khi vào trang Tạo đề AI</p>
+                </div>
+                <select
+                  aria-label="Số câu hỏi mặc định"
+                  value={prefs.defaultQuestionCount}
+                  onChange={(event) => updatePrefs({ defaultQuestionCount: parseQuestionCount(event.target.value) })}
+                  className="rounded-xl border bg-card px-3 py-2 text-sm text-ink"
+                >
+                  {[5, 10, 15].map((count) => <option key={count} value={count}>{count} câu</option>)}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div>
+                  <p className="text-sm font-medium text-ink">Độ khó mặc định</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Mức độ câu hỏi AI ưu tiên khi sinh đề</p>
+                </div>
+                <select
+                  aria-label="Độ khó mặc định"
+                  value={prefs.defaultDifficulty}
+                  onChange={(event) => {
+                    if (isDifficulty(event.target.value)) updatePrefs({ defaultDifficulty: event.target.value });
+                  }}
+                  className="rounded-xl border bg-card px-3 py-2 text-sm text-ink"
+                >
+                  {DIFFICULTIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+              </div>
+            </div>
+            {savedNotice && <p role="status" className="mt-3 text-xs font-medium text-success">{savedNotice}</p>}
+            <p className="mt-4 flex items-center gap-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><Globe2 className="size-4" /> Ngôn ngữ giao diện: Tiếng Việt.</p>
+          </SectionCard>
+          <SectionCard id="notifications">
+            <h2 className="font-semibold text-ink">Thông báo</h2>
+            <div className="mt-3 space-y-3">
+              {([
+                { key: "studyReminders", label: "Nhắc nhở bài thi đang làm dở" },
+                { key: "weeklySummary", label: "Tổng hợp tiến độ hàng tuần" },
+                { key: "quizSuggestions", label: "Gợi ý ôn tập từ câu trả lời sai" },
+              ] as const).map((item) => (
+                <label key={item.key} className="flex items-center gap-3 rounded-xl border p-3">
+                  <input
+                    type="checkbox"
+                    checked={prefs[item.key]}
+                    onChange={(event) => updatePrefs({ [item.key]: event.target.checked })}
+                    className="size-4 accent-[var(--primary)]"
+                  />
+                  <span className="flex-1 text-sm text-ink">{item.label}</span>
+                  {prefs[item.key] && <Check className="size-4 text-success" />}
+                </label>
+              ))}
+            </div>
+          </SectionCard>
+          <SectionCard id="security">
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-info-soft text-info"><LockKeyhole className="size-5" /></span>
+              <div>
+                <h2 className="font-semibold text-ink">Bảo mật tài khoản</h2>
+                <p className="mt-1 text-xs text-muted-foreground">Phiên đăng nhập được bảo vệ bằng JWT HttpOnly Cookie và CSRF token.</p>
+              </div>
+            </div>
+          </SectionCard>
         </div>
       </div>
     </PageLayout>

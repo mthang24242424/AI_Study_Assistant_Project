@@ -12,9 +12,9 @@ import type { Subject, SubjectPayload } from "@/types/subject";
 
 const tones: Record<string, string> = { primary: "bg-accent text-primary", info: "bg-info-soft text-info", success: "bg-success-soft text-success", warning: "bg-warning-soft text-warning" };
 
-export function SubjectsPage() {
+export function SubjectsPage({ initialSearch = "" }: { initialSearch?: string | undefined } = {}) {
   const [items, setItems] = useState<Subject[]>([]);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -29,6 +29,9 @@ export function SubjectsPage() {
     catch (cause) { setError(extractApiError(cause).message); }
     finally { setLoading(false); }
   }, [search]);
+  useEffect(() => {
+    setSearch(initialSearch);
+  }, [initialSearch]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void reload(search); }, 250);
     return () => window.clearTimeout(timer);

@@ -13,6 +13,7 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -91,5 +92,12 @@ class DocumentExtractionServiceTest {
 				() -> extractionService.validateAndExtract(new MockMultipartFile("file", "scan.pdf", "application/pdf", scannedPdf)));
 		assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, exception.getStatus());
 		assertEquals("NO_EXTRACTABLE_TEXT", exception.getCode());
+
+		PdfOcrService ocrService = Mockito.mock(PdfOcrService.class);
+		Mockito.when(ocrService.extractText(Mockito.any(PDDocument.class))).thenReturn("Nội dung đọc từ ảnh scan");
+		DocumentExtractionService ocrExtractionService = new DocumentExtractionService(ocrService);
+		var ocrResult = ocrExtractionService.validateAndExtract(
+				new MockMultipartFile("file", "scan.pdf", "application/pdf", scannedPdf));
+		assertEquals("Nội dung đọc từ ảnh scan", ocrResult.text());
 	}
 }

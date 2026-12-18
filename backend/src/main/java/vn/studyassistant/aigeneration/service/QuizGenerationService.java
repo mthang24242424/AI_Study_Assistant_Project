@@ -42,7 +42,7 @@ public class QuizGenerationService {
 		if (subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId).isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy môn học");
 		}
-		rateLimitService.acquire(userId); // Transaction commits and closes before the external network call.
+		rateLimitService.checkAndReserve(userId); // Transaction commits before the external network call.
 		PromptBuilder.Prompt prompt = promptBuilder.build(normalized, request.numberOfQuestions(), request.difficulty().name());
 		List<GeneratedQuestion> questions = null;
 		AIResponseValidationException lastError = null;
@@ -56,6 +56,9 @@ public class QuizGenerationService {
 			}
 		}
 		if (questions == null) throw new InvalidAIResponseException(lastError == null ? "Kết quả AI không hợp lệ" : lastError.getMessage());
+		// Chỉ ghi nhận thời điểm thành công sau khi sinh đề hoàn tất — cooldown
+		// sẽ không bị kích hoạt nếu lần này thất bại, cho phép thử lại ngay.
+		rateLimitService.commitSuccess(userId);
 		return previewService.create(userId, request.subjectId(), request.difficulty().name(), questions);
 	}
 }

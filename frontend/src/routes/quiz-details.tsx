@@ -1,3 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { QuizDetailPage } from "@/components/pages/QuizPages";
-export const Route = createFileRoute("/quiz-details")({ component: QuizDetailPage });
+import { createFileRoute, redirect } from "@tanstack/react-router";
+
+export const Route = createFileRoute("/quiz-details")({
+  beforeLoad: () => {
+    throw redirect({ to: "/quizzes" });
+  },
+});

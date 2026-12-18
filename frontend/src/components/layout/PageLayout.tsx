@@ -5,7 +5,9 @@ import { AppHeader } from "@/components/layout/AppHeader";
 export function PageLayout({ title, description, action, children }: { title: string; description: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-h-screen gap-5 bg-background p-3 font-sans sm:p-5">
-      <Sidebar />
+      <div className="sticky top-3 hidden h-[calc(100vh-1.5rem)] shrink-0 sm:top-5 sm:h-[calc(100vh-2.5rem)] md:block">
+        <Sidebar />
+      </div>
       <main className="min-w-0 flex-1 space-y-5 pb-24 md:pb-5">
         <AppHeader />
         <section className="flex flex-wrap items-end justify-between gap-4 px-1 py-1"><div><p className="mb-1 text-xs font-medium uppercase tracking-[0.16em] text-primary">LumiLearn</p><h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{title}</h1><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>{action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}</section>

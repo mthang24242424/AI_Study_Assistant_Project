@@ -10,6 +10,7 @@ import java.util.Locale;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,8 +18,19 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class DocumentExtractionService {
 
-	public static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
+	public static final long MAX_FILE_SIZE = 50L * 1024 * 1024;
 	private static final int PDF_HEADER_SCAN_BYTES = 1024;
+
+	private final PdfOcrService pdfOcrService;
+
+	public DocumentExtractionService() {
+		this(null);
+	}
+
+	@Autowired
+	public DocumentExtractionService(@Autowired(required = false) PdfOcrService pdfOcrService) {
+		this.pdfOcrService = pdfOcrService;
+	}
 
 	public ExtractedDocument validateAndExtract(MultipartFile file) {
 		if (file == null || file.isEmpty()) {
@@ -69,7 +81,19 @@ public class DocumentExtractionService {
 	private String extractPdf(byte[] bytes) {
 		if (!hasPdfSignature(bytes)) throw unsupported();
 		try (PDDocument document = Loader.loadPDF(bytes)) {
-			return new PDFTextStripper().getText(document);
+			String text = new PDFTextStripper().getText(document);
+			if (text != null && !text.isBlank()) {
+				return text;
+			}
+			if (pdfOcrService != null) {
+				String ocrText = pdfOcrService.extractText(document);
+				if (ocrText != null && !ocrText.isBlank()) {
+					return ocrText;
+				}
+			}
+			return text == null ? "" : text;
+		} catch (DocumentUploadException exception) {
+			throw exception;
 		} catch (IOException | RuntimeException exception) {
 			throw new DocumentUploadException(
 					HttpStatus.UNPROCESSABLE_CONTENT,

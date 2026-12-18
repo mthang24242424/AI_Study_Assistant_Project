@@ -33,11 +33,20 @@ public class AiRateLimitService {
 		this.clock = clock;
 	}
 
+	/**
+	 * Kiểm tra giới hạn và đặt chỗ một lượt sinh đề (tăng daily count).
+	 * Phải gọi {@link #commitSuccess(UUID)} sau khi sinh đề thành công để ghi
+	 * nhận thời điểm hoàn thành, dùng cho cooldown của lần tiếp theo.
+	 * Nếu sinh đề thất bại thì KHÔNG gọi commitSuccess — daily count đã tăng
+	 * nhưng cooldown sẽ không bị kích hoạt, cho phép thử lại ngay.
+	 */
 	@Transactional
-	public void acquire(UUID userId) {
+	public void checkAndReserve(UUID userId) {
 		Instant now = clock.instant();
 		LocalDate today = LocalDate.now(clock.withZone(BUSINESS_ZONE));
-		jdbcTemplate.update("INSERT INTO ai_rate_limits(user_id, window_date, request_count) VALUES (?, ?, 0) ON CONFLICT (user_id) DO NOTHING", userId, Date.valueOf(today));
+		jdbcTemplate.update(
+				"INSERT INTO ai_rate_limits(user_id, window_date, request_count) VALUES (?, ?, 0) ON CONFLICT (user_id) DO NOTHING",
+				userId, Date.valueOf(today));
 		RateState state = jdbcTemplate.queryForObject(
 				"SELECT window_date, request_count, last_request_at FROM ai_rate_limits WHERE user_id = ? FOR UPDATE",
 				(rs, row) -> new RateState(rs.getDate(1).toLocalDate(), rs.getInt(2), rs.getTimestamp(3)), userId);
@@ -50,9 +59,24 @@ public class AiRateLimitService {
 			Instant intervalRetry = state.lastRequestAt().toInstant().plus(MIN_INTERVAL);
 			if (now.isBefore(intervalRetry)) retryAt = intervalRetry;
 		}
-		if (retryAt != null) throw new GeminiException(HttpStatus.TOO_MANY_REQUESTS, "Đã đạt giới hạn sinh đề, vui lòng thử lại sau", retryAt);
-		jdbcTemplate.update("UPDATE ai_rate_limits SET window_date = ?, request_count = ?, last_request_at = ? WHERE user_id = ?",
-				Date.valueOf(today), count + 1, Timestamp.from(now), userId);
+		if (retryAt != null) {
+			throw new GeminiException(HttpStatus.TOO_MANY_REQUESTS, "Đã đạt giới hạn sinh đề, vui lòng thử lại sau", retryAt);
+		}
+		// Chỉ tăng daily count; last_request_at cập nhật sau khi thành công.
+		jdbcTemplate.update(
+				"UPDATE ai_rate_limits SET window_date = ?, request_count = ? WHERE user_id = ?",
+				Date.valueOf(today), count + 1, userId);
+	}
+
+	/**
+	 * Ghi nhận thời điểm sinh đề thành công. Phải gọi sau
+	 * {@link #checkAndReserve(UUID)} khi và chỉ khi sinh đề hoàn tất không lỗi.
+	 */
+	@Transactional
+	public void commitSuccess(UUID userId) {
+		jdbcTemplate.update(
+				"UPDATE ai_rate_limits SET last_request_at = ? WHERE user_id = ?",
+				Timestamp.from(clock.instant()), userId);
 	}
 
 	private record RateState(LocalDate windowDate, int count, Timestamp lastRequestAt) {}

@@ -11,21 +11,21 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
-import { Route as AttemptsRouteImport } from './routes/attempts'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DocumentsRouteImport } from './routes/documents'
-import { Route as ExamRouteImport } from './routes/exam'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as QuizDetailsRouteImport } from './routes/quiz-details'
 import { Route as QuizGeneratorRouteImport } from './routes/quiz-generator'
-import { Route as QuizzesRouteImport } from './routes/quizzes'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResultRouteImport } from './routes/result'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SubjectDetailsRouteImport } from './routes/subject-details'
-import { Route as SubjectsRouteImport } from './routes/subjects'
+import { Route as AttemptsIndexRouteImport } from './routes/attempts.index'
+import { Route as ExamIndexRouteImport } from './routes/exam.index'
 import { Route as ExamAttemptIdRouteImport } from './routes/exam.$attemptId'
+import { Route as QuizzesIndexRouteImport } from './routes/quizzes.index'
 import { Route as QuizzesIdRouteImport } from './routes/quizzes.$id'
+import { Route as SubjectsIndexRouteImport } from './routes/subjects.index'
 import { Route as SubjectsIdRouteImport } from './routes/subjects.$id'
 import { Route as AttemptsIdResultRouteImport } from './routes/attempts.$id.result'
 
@@ -39,11 +39,6 @@ const AnalyticsRoute = AnalyticsRouteImport.update({
   path: '/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AttemptsRoute = AttemptsRouteImport.update({
-  id: '/attempts',
-  path: '/attempts',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -52,11 +47,6 @@ const DashboardRoute = DashboardRouteImport.update({
 const DocumentsRoute = DocumentsRouteImport.update({
   id: '/documents',
   path: '/documents',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ExamRoute = ExamRouteImport.update({
-  id: '/exam',
-  path: '/exam',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -72,11 +62,6 @@ const QuizDetailsRoute = QuizDetailsRouteImport.update({
 const QuizGeneratorRoute = QuizGeneratorRouteImport.update({
   id: '/quiz-generator',
   path: '/quiz-generator',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const QuizzesRoute = QuizzesRouteImport.update({
-  id: '/quizzes',
-  path: '/quizzes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -99,94 +84,109 @@ const SubjectDetailsRoute = SubjectDetailsRouteImport.update({
   path: '/subject-details',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SubjectsRoute = SubjectsRouteImport.update({
-  id: '/subjects',
-  path: '/subjects',
+const AttemptsIndexRoute = AttemptsIndexRouteImport.update({
+  id: '/attempts/',
+  path: '/attempts/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExamIndexRoute = ExamIndexRouteImport.update({
+  id: '/exam/',
+  path: '/exam/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ExamAttemptIdRoute = ExamAttemptIdRouteImport.update({
-  id: '/$attemptId',
-  path: '/$attemptId',
-  getParentRoute: () => ExamRoute,
+  id: '/exam/$attemptId',
+  path: '/exam/$attemptId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QuizzesIndexRoute = QuizzesIndexRouteImport.update({
+  id: '/quizzes/',
+  path: '/quizzes/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const QuizzesIdRoute = QuizzesIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => QuizzesRoute,
+  id: '/quizzes/$id',
+  path: '/quizzes/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SubjectsIndexRoute = SubjectsIndexRouteImport.update({
+  id: '/subjects/',
+  path: '/subjects/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const SubjectsIdRoute = SubjectsIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => SubjectsRoute,
+  id: '/subjects/$id',
+  path: '/subjects/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AttemptsIdResultRoute = AttemptsIdResultRouteImport.update({
-  id: '/$id/result',
-  path: '/$id/result',
-  getParentRoute: () => AttemptsRoute,
+  id: '/attempts/$id/result',
+  path: '/attempts/$id/result',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
-  '/attempts': typeof AttemptsRouteWithChildren
   '/dashboard': typeof DashboardRoute
   '/documents': typeof DocumentsRoute
-  '/exam': typeof ExamRouteWithChildren
   '/login': typeof LoginRoute
   '/quiz-details': typeof QuizDetailsRoute
   '/quiz-generator': typeof QuizGeneratorRoute
-  '/quizzes': typeof QuizzesRouteWithChildren
   '/register': typeof RegisterRoute
   '/result': typeof ResultRoute
   '/settings': typeof SettingsRoute
   '/subject-details': typeof SubjectDetailsRoute
-  '/subjects': typeof SubjectsRouteWithChildren
   '/exam/$attemptId': typeof ExamAttemptIdRoute
   '/quizzes/$id': typeof QuizzesIdRoute
   '/subjects/$id': typeof SubjectsIdRoute
+  '/attempts/': typeof AttemptsIndexRoute
+  '/exam/': typeof ExamIndexRoute
+  '/quizzes/': typeof QuizzesIndexRoute
+  '/subjects/': typeof SubjectsIndexRoute
   '/attempts/$id/result': typeof AttemptsIdResultRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
-  '/attempts': typeof AttemptsRouteWithChildren
   '/dashboard': typeof DashboardRoute
   '/documents': typeof DocumentsRoute
-  '/exam': typeof ExamRouteWithChildren
   '/login': typeof LoginRoute
   '/quiz-details': typeof QuizDetailsRoute
   '/quiz-generator': typeof QuizGeneratorRoute
-  '/quizzes': typeof QuizzesRouteWithChildren
   '/register': typeof RegisterRoute
   '/result': typeof ResultRoute
   '/settings': typeof SettingsRoute
   '/subject-details': typeof SubjectDetailsRoute
-  '/subjects': typeof SubjectsRouteWithChildren
   '/exam/$attemptId': typeof ExamAttemptIdRoute
   '/quizzes/$id': typeof QuizzesIdRoute
   '/subjects/$id': typeof SubjectsIdRoute
+  '/attempts': typeof AttemptsIndexRoute
+  '/exam': typeof ExamIndexRoute
+  '/quizzes': typeof QuizzesIndexRoute
+  '/subjects': typeof SubjectsIndexRoute
   '/attempts/$id/result': typeof AttemptsIdResultRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
-  '/attempts': typeof AttemptsRouteWithChildren
   '/dashboard': typeof DashboardRoute
   '/documents': typeof DocumentsRoute
-  '/exam': typeof ExamRouteWithChildren
   '/login': typeof LoginRoute
   '/quiz-details': typeof QuizDetailsRoute
   '/quiz-generator': typeof QuizGeneratorRoute
-  '/quizzes': typeof QuizzesRouteWithChildren
   '/register': typeof RegisterRoute
   '/result': typeof ResultRoute
   '/settings': typeof SettingsRoute
   '/subject-details': typeof SubjectDetailsRoute
-  '/subjects': typeof SubjectsRouteWithChildren
   '/exam/$attemptId': typeof ExamAttemptIdRoute
   '/quizzes/$id': typeof QuizzesIdRoute
   '/subjects/$id': typeof SubjectsIdRoute
+  '/attempts/': typeof AttemptsIndexRoute
+  '/exam/': typeof ExamIndexRoute
+  '/quizzes/': typeof QuizzesIndexRoute
+  '/subjects/': typeof SubjectsIndexRoute
   '/attempts/$id/result': typeof AttemptsIdResultRoute
 }
 export interface FileRouteTypes {
@@ -194,83 +194,87 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/analytics'
-    | '/attempts'
     | '/dashboard'
     | '/documents'
-    | '/exam'
     | '/login'
     | '/quiz-details'
     | '/quiz-generator'
-    | '/quizzes'
     | '/register'
     | '/result'
     | '/settings'
     | '/subject-details'
-    | '/subjects'
     | '/exam/$attemptId'
     | '/quizzes/$id'
     | '/subjects/$id'
+    | '/attempts/'
+    | '/exam/'
+    | '/quizzes/'
+    | '/subjects/'
     | '/attempts/$id/result'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/analytics'
-    | '/attempts'
     | '/dashboard'
     | '/documents'
-    | '/exam'
     | '/login'
     | '/quiz-details'
     | '/quiz-generator'
-    | '/quizzes'
     | '/register'
     | '/result'
     | '/settings'
     | '/subject-details'
-    | '/subjects'
     | '/exam/$attemptId'
     | '/quizzes/$id'
     | '/subjects/$id'
+    | '/attempts'
+    | '/exam'
+    | '/quizzes'
+    | '/subjects'
     | '/attempts/$id/result'
   id:
     | '__root__'
     | '/'
     | '/analytics'
-    | '/attempts'
     | '/dashboard'
     | '/documents'
-    | '/exam'
     | '/login'
     | '/quiz-details'
     | '/quiz-generator'
-    | '/quizzes'
     | '/register'
     | '/result'
     | '/settings'
     | '/subject-details'
-    | '/subjects'
     | '/exam/$attemptId'
     | '/quizzes/$id'
     | '/subjects/$id'
+    | '/attempts/'
+    | '/exam/'
+    | '/quizzes/'
+    | '/subjects/'
     | '/attempts/$id/result'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
-  AttemptsRoute: typeof AttemptsRouteWithChildren
   DashboardRoute: typeof DashboardRoute
   DocumentsRoute: typeof DocumentsRoute
-  ExamRoute: typeof ExamRouteWithChildren
   LoginRoute: typeof LoginRoute
   QuizDetailsRoute: typeof QuizDetailsRoute
   QuizGeneratorRoute: typeof QuizGeneratorRoute
-  QuizzesRoute: typeof QuizzesRouteWithChildren
   RegisterRoute: typeof RegisterRoute
   ResultRoute: typeof ResultRoute
   SettingsRoute: typeof SettingsRoute
   SubjectDetailsRoute: typeof SubjectDetailsRoute
-  SubjectsRoute: typeof SubjectsRouteWithChildren
+  ExamAttemptIdRoute: typeof ExamAttemptIdRoute
+  QuizzesIdRoute: typeof QuizzesIdRoute
+  SubjectsIdRoute: typeof SubjectsIdRoute
+  AttemptsIndexRoute: typeof AttemptsIndexRoute
+  ExamIndexRoute: typeof ExamIndexRoute
+  QuizzesIndexRoute: typeof QuizzesIndexRoute
+  SubjectsIndexRoute: typeof SubjectsIndexRoute
+  AttemptsIdResultRoute: typeof AttemptsIdResultRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -289,13 +293,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnalyticsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/attempts': {
-      id: '/attempts'
-      path: '/attempts'
-      fullPath: '/attempts'
-      preLoaderRoute: typeof AttemptsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/dashboard': {
       id: '/dashboard'
       path: '/dashboard'
@@ -308,13 +305,6 @@ declare module '@tanstack/react-router' {
       path: '/documents'
       fullPath: '/documents'
       preLoaderRoute: typeof DocumentsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/exam': {
-      id: '/exam'
-      path: '/exam'
-      fullPath: '/exam'
-      preLoaderRoute: typeof ExamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -336,13 +326,6 @@ declare module '@tanstack/react-router' {
       path: '/quiz-generator'
       fullPath: '/quiz-generator'
       preLoaderRoute: typeof QuizGeneratorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/quizzes': {
-      id: '/quizzes'
-      path: '/quizzes'
-      fullPath: '/quizzes'
-      preLoaderRoute: typeof QuizzesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -373,105 +356,85 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SubjectDetailsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/subjects': {
-      id: '/subjects'
-      path: '/subjects'
-      fullPath: '/subjects'
-      preLoaderRoute: typeof SubjectsRouteImport
+    '/attempts/': {
+      id: '/attempts/'
+      path: '/attempts'
+      fullPath: '/attempts/'
+      preLoaderRoute: typeof AttemptsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/exam/': {
+      id: '/exam/'
+      path: '/exam'
+      fullPath: '/exam/'
+      preLoaderRoute: typeof ExamIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/exam/$attemptId': {
       id: '/exam/$attemptId'
-      path: '/$attemptId'
+      path: '/exam/$attemptId'
       fullPath: '/exam/$attemptId'
       preLoaderRoute: typeof ExamAttemptIdRouteImport
-      parentRoute: typeof ExamRoute
+      parentRoute: typeof rootRouteImport
+    }
+    '/quizzes/': {
+      id: '/quizzes/'
+      path: '/quizzes'
+      fullPath: '/quizzes/'
+      preLoaderRoute: typeof QuizzesIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/quizzes/$id': {
       id: '/quizzes/$id'
-      path: '/$id'
+      path: '/quizzes/$id'
       fullPath: '/quizzes/$id'
       preLoaderRoute: typeof QuizzesIdRouteImport
-      parentRoute: typeof QuizzesRoute
+      parentRoute: typeof rootRouteImport
+    }
+    '/subjects/': {
+      id: '/subjects/'
+      path: '/subjects'
+      fullPath: '/subjects/'
+      preLoaderRoute: typeof SubjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/subjects/$id': {
       id: '/subjects/$id'
-      path: '/$id'
+      path: '/subjects/$id'
       fullPath: '/subjects/$id'
       preLoaderRoute: typeof SubjectsIdRouteImport
-      parentRoute: typeof SubjectsRoute
+      parentRoute: typeof rootRouteImport
     }
     '/attempts/$id/result': {
       id: '/attempts/$id/result'
-      path: '/$id/result'
+      path: '/attempts/$id/result'
       fullPath: '/attempts/$id/result'
       preLoaderRoute: typeof AttemptsIdResultRouteImport
-      parentRoute: typeof AttemptsRoute
+      parentRoute: typeof rootRouteImport
     }
   }
 }
 
-interface AttemptsRouteChildren {
-  AttemptsIdResultRoute: typeof AttemptsIdResultRoute
-}
-
-const AttemptsRouteChildren: AttemptsRouteChildren = {
-  AttemptsIdResultRoute: AttemptsIdResultRoute,
-}
-
-const AttemptsRouteWithChildren = AttemptsRoute._addFileChildren(
-  AttemptsRouteChildren,
-)
-
-interface ExamRouteChildren {
-  ExamAttemptIdRoute: typeof ExamAttemptIdRoute
-}
-
-const ExamRouteChildren: ExamRouteChildren = {
-  ExamAttemptIdRoute: ExamAttemptIdRoute,
-}
-
-const ExamRouteWithChildren = ExamRoute._addFileChildren(ExamRouteChildren)
-
-interface QuizzesRouteChildren {
-  QuizzesIdRoute: typeof QuizzesIdRoute
-}
-
-const QuizzesRouteChildren: QuizzesRouteChildren = {
-  QuizzesIdRoute: QuizzesIdRoute,
-}
-
-const QuizzesRouteWithChildren =
-  QuizzesRoute._addFileChildren(QuizzesRouteChildren)
-
-interface SubjectsRouteChildren {
-  SubjectsIdRoute: typeof SubjectsIdRoute
-}
-
-const SubjectsRouteChildren: SubjectsRouteChildren = {
-  SubjectsIdRoute: SubjectsIdRoute,
-}
-
-const SubjectsRouteWithChildren = SubjectsRoute._addFileChildren(
-  SubjectsRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
-  AttemptsRoute: AttemptsRouteWithChildren,
   DashboardRoute: DashboardRoute,
   DocumentsRoute: DocumentsRoute,
-  ExamRoute: ExamRouteWithChildren,
   LoginRoute: LoginRoute,
   QuizDetailsRoute: QuizDetailsRoute,
   QuizGeneratorRoute: QuizGeneratorRoute,
-  QuizzesRoute: QuizzesRouteWithChildren,
   RegisterRoute: RegisterRoute,
   ResultRoute: ResultRoute,
   SettingsRoute: SettingsRoute,
   SubjectDetailsRoute: SubjectDetailsRoute,
-  SubjectsRoute: SubjectsRouteWithChildren,
+  ExamAttemptIdRoute: ExamAttemptIdRoute,
+  QuizzesIdRoute: QuizzesIdRoute,
+  SubjectsIdRoute: SubjectsIdRoute,
+  AttemptsIndexRoute: AttemptsIndexRoute,
+  ExamIndexRoute: ExamIndexRoute,
+  QuizzesIndexRoute: QuizzesIndexRoute,
+  SubjectsIndexRoute: SubjectsIndexRoute,
+  AttemptsIdResultRoute: AttemptsIdResultRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

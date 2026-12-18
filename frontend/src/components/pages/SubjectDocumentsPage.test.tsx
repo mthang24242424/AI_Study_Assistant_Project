@@ -11,9 +11,11 @@ const api = vi.hoisted(() => ({
   uploadSubjectDocument: vi.fn(),
   fetchDocumentContent: vi.fn(),
   deleteDocument: vi.fn(),
+  fetchSubjectQuizzes: vi.fn(),
 }));
 
 vi.mock("@/lib/subject-api", () => ({ fetchSubject: api.fetchSubject }));
+vi.mock("@/lib/quiz-api", () => ({ fetchSubjectQuizzes: api.fetchSubjectQuizzes }));
 vi.mock("@/lib/document-api", () => ({
   fetchSubjectDocuments: api.fetchSubjectDocuments,
   uploadSubjectDocument: api.uploadSubjectDocument,
@@ -52,6 +54,7 @@ describe("SubjectDocumentsPage", () => {
     api.uploadSubjectDocument.mockResolvedValue(document);
     api.fetchDocumentContent.mockResolvedValue("Nội dung trích xuất từ PDF");
     api.deleteDocument.mockResolvedValue(undefined);
+    api.fetchSubjectQuizzes.mockResolvedValue({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 });
   });
 
   afterEach(() => {
@@ -84,7 +87,7 @@ describe("SubjectDocumentsPage", () => {
   });
 
   it.each([
-    [413, "FILE_TOO_LARGE", "Tệp vượt quá 10 MB. Hãy chọn tệp nhỏ hơn."],
+    [413, "FILE_TOO_LARGE", "Tệp vượt quá 50 MB. Hãy chọn tệp nhỏ hơn."],
     [415, "UNSUPPORTED_FILE_TYPE", "Tệp không đúng định dạng. Chỉ chấp nhận PDF hoặc TXT hợp lệ."],
     [422, "NO_EXTRACTABLE_TEXT", "PDF không có lớp văn bản để trích xuất."],
   ])("shows a clear upload error for HTTP %s", async (status, code, message) => {

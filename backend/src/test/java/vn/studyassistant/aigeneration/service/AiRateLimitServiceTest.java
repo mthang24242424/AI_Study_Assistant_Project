@@ -33,7 +33,7 @@ class AiRateLimitServiceTest {
 		stubState(jdbc, LocalDate.ofInstant(NOW, BUSINESS_ZONE), 1, NOW.minusSeconds(10));
 		AiRateLimitService service = new AiRateLimitService(jdbc, Clock.fixed(NOW, ZoneId.of("UTC")));
 
-		assertThatThrownBy(() -> service.acquire(userId)).isInstanceOfSatisfying(GeminiException.class, error -> {
+		assertThatThrownBy(() -> service.checkAndReserve(userId)).isInstanceOfSatisfying(GeminiException.class, error -> {
 			assertThat(error.getStatus().value()).isEqualTo(429);
 			assertThat(error.getRetryAt()).isEqualTo(NOW.plusSeconds(20));
 		});
@@ -47,7 +47,7 @@ class AiRateLimitServiceTest {
 		stubState(jdbc, LocalDate.ofInstant(NOW, BUSINESS_ZONE), 15, NOW.minusSeconds(60));
 		AiRateLimitService service = new AiRateLimitService(jdbc, Clock.fixed(NOW, ZoneId.of("UTC")));
 
-		assertThatThrownBy(() -> service.acquire(userId)).isInstanceOfSatisfying(GeminiException.class, error -> {
+		assertThatThrownBy(() -> service.checkAndReserve(userId)).isInstanceOfSatisfying(GeminiException.class, error -> {
 			assertThat(error.getStatus().value()).isEqualTo(429);
 			assertThat(error.getRetryAt()).isEqualTo(LocalDate.ofInstant(NOW, BUSINESS_ZONE).plusDays(1).atStartOfDay(BUSINESS_ZONE).toInstant());
 		});

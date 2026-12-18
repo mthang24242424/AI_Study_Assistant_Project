@@ -48,6 +48,7 @@ public class AnalyticsService {
 	@Transactional(readOnly = true)
 	public List<AnalyticsProgressPoint> progress(UUID userId, UUID subjectId, String attemptType) {
 		validateAttemptType(attemptType);
+		String normalizedAttemptType = normalizeAttemptType(attemptType);
 		if (subjectId != null) requireOwnedActiveSubject(userId, subjectId);
 		return jdbcTemplate.query("""
 				SELECT a.id AS attempt_id, s.id AS subject_id, s.name AS subject_name, a.attempt_type,
@@ -62,7 +63,7 @@ public class AnalyticsService {
 				""", (rs, row) -> new AnalyticsProgressPoint(rs.getObject("attempt_id", UUID.class),
 					rs.getObject("subject_id", UUID.class), rs.getString("subject_name"), rs.getString("attempt_type"),
 					rs.getTimestamp("date").toInstant(), rs.getBigDecimal("score")),
-				subjectId, subjectId, attemptType, attemptType);
+				userId, subjectId == null ? null : subjectId.toString(), subjectId, normalizedAttemptType, normalizedAttemptType);
 	}
 
 	@Transactional(readOnly = true)
@@ -131,9 +132,13 @@ public class AnalyticsService {
 	}
 
 	private void validateAttemptType(String attemptType) {
-		if (attemptType != null && !ATTEMPT_TYPES.contains(attemptType)) {
+		if (attemptType != null && !attemptType.isBlank() && !ATTEMPT_TYPES.contains(attemptType)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại lượt thi không hợp lệ");
 		}
+	}
+
+	private String normalizeAttemptType(String attemptType) {
+		return (attemptType == null || attemptType.isBlank()) ? null : attemptType;
 	}
 
 	private record OverviewAttempts(long attemptCount, BigDecimal averageScore) { }

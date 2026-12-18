@@ -44,7 +44,10 @@ export async function fetchAnalyticsOverview(): Promise<AnalyticsOverview> {
 }
 
 export async function fetchAnalyticsProgress(filters: { subjectId?: string; attemptType?: string }): Promise<AnalyticsProgressPoint[]> {
-  return (await apiClient.get<AnalyticsProgressPoint[]>("/analytics/progress", { params: filters })).data;
+  const params: Record<string, string> = {};
+  if (filters.subjectId) params["subjectId"] = filters.subjectId;
+  if (filters.attemptType) params["attemptType"] = filters.attemptType;
+  return (await apiClient.get<AnalyticsProgressPoint[]>("/analytics/progress", { params })).data;
 }
 
 export async function fetchSubjectAnalytics(id: string): Promise<AnalyticsSubject> {

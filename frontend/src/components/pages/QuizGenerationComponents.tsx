@@ -224,3 +224,36 @@ function readRetryAt(cause: unknown): string | undefined {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
+
+/** Bảng nhảy câu kiểu thi — hiển thị số thứ tự, highlight câu đang xem. */
+export function QuestionNavGrid({
+  total,
+  current,
+  onSelect,
+}: {
+  total: number;
+  current: number;
+  onSelect: (index: number) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {Array.from({ length: total }, (_, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => onSelect(i)}
+          aria-label={`Nhảy đến câu ${i + 1}`}
+          aria-current={current === i ? "true" : undefined}
+          className={
+            "grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold transition-colors " +
+            (current === i
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "bg-muted text-ink hover:bg-accent hover:text-accent-foreground")
+          }
+        >
+          {i + 1}
+        </button>
+      ))}
+    </div>
+  );
+}
