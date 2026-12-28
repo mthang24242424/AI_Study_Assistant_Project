@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from "react";
-import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, GraduationCap, LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, GraduationCap, LoaderCircle, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, PageTitle, SectionCard, StatCard } from "@/components/layout/PageLayout";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -10,8 +10,10 @@ import { fetchQuiz, updateQuiz, deleteQuiz, duplicateQuiz, updateQuestion, delet
 import { extractApiError } from "@/lib/api-client";
 import type { PdfExportMode, QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
 import { isDifficulty } from "@/components/pages/QuizGenerationComponents";
+import { AppendQuestionsDialog } from "@/components/pages/AppendQuestionsDialog";
 import { PdfExportDialog } from "@/components/pages/PdfExportDialog";
 import { startAttempt } from "@/lib/attempt-api";
+import { MAX_QUIZ_TOTAL_QUESTIONS } from "@/lib/study-preferences";
 
 const difficultyLabels: Record<QuizDifficulty, string> = {
   EASY: "Dễ",
@@ -44,6 +46,8 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
   const [duplicating, setDuplicating] = useState(false);
   const [duplicateError, setDuplicateError] = useState("");
   const [pdfDialogMode, setPdfDialogMode] = useState<PdfExportMode | null>(null);
+  const [appendOpen, setAppendOpen] = useState(false);
+  const [appendSuccessNotice, setAppendSuccessNotice] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -203,6 +207,16 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
                   {duplicating ? <LoaderCircle className="animate-spin" /> : <Copy />}
                   {duplicating ? "Đang sao chép…" : "Sao chép đề"}
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setAppendSuccessNotice("");
+                    setAppendOpen(true);
+                  }}
+                  disabled={quiz.questionCount >= MAX_QUIZ_TOTAL_QUESTIONS}
+                >
+                  <Sparkles /> Sinh thêm câu (AI)
+                </Button>
                 <Button variant="outline" onClick={() => setPdfDialogMode("blank")} disabled={quiz.questions.length === 0}><Download /> Đề trắng PDF</Button>
                 <Button variant="outline" onClick={() => setPdfDialogMode("answer")} disabled={quiz.questions.length === 0}><Download /> Kèm đáp án PDF</Button>
                 <Button variant="outline" onClick={openEdit}><Pencil /> Sửa đề</Button>
@@ -216,6 +230,11 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
             </dl>
             {startError && <p role="alert" className="mt-4 text-sm text-destructive">{startError}</p>}
             {duplicateError && <p role="alert" className="mt-2 text-sm text-destructive">{duplicateError}</p>}
+            {appendSuccessNotice && (
+              <p role="status" className="mt-4 rounded-xl bg-success-soft p-3 text-sm text-success">
+                {appendSuccessNotice}
+              </p>
+            )}
           </SectionCard>
           <SectionCard>
             <PageTitle detail={<span className="text-xs text-muted-foreground">{quiz.questions.length} câu hỏi</span>}>Câu hỏi, đáp án và giải thích</PageTitle>
@@ -295,6 +314,21 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
           <AlertDialogFooter><AlertDialogCancel disabled={questionBusy}>Hủy</AlertDialogCancel><AlertDialogAction asChild><Button variant="destructive" disabled={questionBusy} onClick={(event) => void confirmQuestionDelete(event)}>{questionBusy ? <LoaderCircle className="animate-spin" /> : <Trash2 />}Xóa câu hỏi</Button></AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {quiz && (
+        <AppendQuestionsDialog
+          quiz={quiz}
+          open={appendOpen}
+          onOpenChange={setAppendOpen}
+          onAppended={(updated, addedCount) => {
+            setQuiz(updated);
+            setAppendOpen(false);
+            setAppendSuccessNotice(
+              `Đã thêm ${addedCount} câu hỏi mới vào bộ đề (tổng ${updated.questionCount} câu).`,
+            );
+          }}
+        />
+      )}
 
       {quiz && (
         <PdfExportDialog

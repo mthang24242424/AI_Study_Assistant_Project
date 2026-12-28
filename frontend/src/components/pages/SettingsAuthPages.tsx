@@ -4,7 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
 import { useAuth } from "@/hooks/use-auth";
 import { extractApiError } from "@/lib/api-client";
-import { loadStudyPreferences, saveStudyPreferences, type StudyPreferences } from "@/lib/study-preferences";
+import { loadStudyPreferences, QUESTION_COUNT_PRESETS, saveStudyPreferences, type StudyPreferences } from "@/lib/study-preferences";
 import { DIFFICULTIES, isDifficulty, parseQuestionCount } from "@/components/pages/QuizGenerationComponents";
 
 const settingsSections = [
@@ -100,7 +100,7 @@ export function SettingsPage() {
                   onChange={(event) => updatePrefs({ defaultQuestionCount: parseQuestionCount(event.target.value) })}
                   className="rounded-xl border bg-card px-3 py-2 text-sm text-ink"
                 >
-                  {[5, 10, 15].map((count) => <option key={count} value={count}>{count} câu</option>)}
+                  {QUESTION_COUNT_PRESETS.map((count) => <option key={count} value={count}>{count} câu</option>)}
                 </select>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 py-4">

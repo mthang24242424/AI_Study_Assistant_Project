@@ -157,7 +157,7 @@ function QuestionNavGrid({
   onSelect: (index: number) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex max-h-72 flex-wrap gap-2 overflow-y-auto pr-1">
       {Array.from({ length: total }, (_, index) => (
         <button
           key={index}

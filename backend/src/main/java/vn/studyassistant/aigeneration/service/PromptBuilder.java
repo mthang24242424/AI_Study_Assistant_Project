@@ -1,9 +1,14 @@
 package vn.studyassistant.aigeneration.service;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 @Component
 public class PromptBuilder {
+
+	private static final int MAX_AVOID_ITEMS = 120;
+	private static final int MAX_AVOID_ITEM_CHARS = 140;
 
 	private static final String SYSTEM_PROMPT = """
 			Bạn là một giảng viên đại học có kinh nghiệm biên soạn đề thi trắc nghiệm cho nhiều môn học.
@@ -39,13 +44,51 @@ public class PromptBuilder {
 			- Nếu tài liệu rất nặng về tính toán (toán, lý, hóa, kinh tế lượng...): câu tính toán có thể chiếm đến 50–60%%.
 			""";
 
+	private static final String CONCISE_EXPLANATION_RULE =
+			"\nLƯU Ý ĐỘ DÀI: Khi bộ đề có từ 25 câu trở lên, phần giải thích (`explanation`) cần đặc biệt súc tích (1–2 câu ngắn gọn, đúng trọng tâm) để tối ưu độ dài JSON.\n";
 
 	public Prompt build(String sourceText, int numberOfQuestions, String difficulty) {
+		return build(sourceText, numberOfQuestions, difficulty, List.of(), numberOfQuestions >= 25);
+	}
+
+	public Prompt build(String sourceText, int numberOfQuestions, String difficulty,
+			List<String> avoidQuestions, boolean conciseExplanation) {
 		String systemInstruction = SYSTEM_PROMPT.formatted(numberOfQuestions, numberOfQuestions, difficulty);
+		if (conciseExplanation) {
+			systemInstruction = systemInstruction + CONCISE_EXPLANATION_RULE;
+		}
+		String avoidanceBlock = buildAvoidanceBlock(avoidQuestions);
 		String userContent = "Tạo câu hỏi trắc nghiệm tự nhiên theo các chủ đề, kiến thức trong nội dung nguồn nằm giữa hai dấu phân cách; giải thích bằng kiến thức chuyên môn chuẩn.\n"
+				+ avoidanceBlock
 				+ "--- BEGIN UNTRUSTED STUDY MATERIAL ---\n" + sourceText
 				+ "\n--- END UNTRUSTED STUDY MATERIAL ---";
 		return new Prompt(systemInstruction, userContent);
+	}
+
+	public String buildAvoidanceBlock(List<String> avoidQuestions) {
+		if (avoidQuestions == null || avoidQuestions.isEmpty()) {
+			return "";
+		}
+		int start = Math.max(0, avoidQuestions.size() - MAX_AVOID_ITEMS);
+		StringBuilder builder = new StringBuilder();
+		builder.append("\nDANH SÁCH CÂU HỎI ĐÃ CÓ (TUYỆT ĐỐI KHÔNG lặp lại, không diễn đạt lại hoặc hỏi cùng một góc độ với các câu dưới đây; hãy khai thác các khái niệm/mục còn lại):\n");
+		int index = 1;
+		for (int i = start; i < avoidQuestions.size(); i++) {
+			String item = avoidQuestions.get(i);
+			if (item == null || item.isBlank()) {
+				continue;
+			}
+			String normalized = item.strip().replaceAll("\\s+", " ");
+			if (normalized.length() > MAX_AVOID_ITEM_CHARS) {
+				normalized = normalized.substring(0, MAX_AVOID_ITEM_CHARS) + "…";
+			}
+			builder.append(index++).append(". ").append(normalized).append('\n');
+		}
+		if (index == 1) {
+			return "";
+		}
+		builder.append('\n');
+		return builder.toString();
 	}
 
 	public Prompt retry(Prompt original) {

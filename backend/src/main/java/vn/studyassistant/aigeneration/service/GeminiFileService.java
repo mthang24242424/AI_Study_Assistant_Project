@@ -47,7 +47,7 @@ public class GeminiFileService {
 			ObjectMapper objectMapper,
 			@Value("${app.gemini.api-key:}") String apiKey,
 			@Value("${app.gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl,
-			@Value("${app.gemini.timeout:PT45S}") Duration timeout) {
+			@Value("${app.gemini.timeout:PT90S}") Duration timeout) {
 		this(objectMapper, apiKey, baseUrl, timeout, Clock.systemUTC());
 	}
 

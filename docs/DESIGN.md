@@ -1,6 +1,6 @@
 # DESIGN SYSTEM — AI Study Assistant
 
-Tài liệu chuẩn hóa giao diện (UI/UX) cho hệ thống **AI Study Assistant**, tổng hợp theo [SRS.md](./SRS.md) (v1.2), [ARCHITECTURE.md](./ARCHITECTURE.md) (v1.1) và định hướng **Clean SaaS / Modern EdTech Workspace**.
+Tài liệu chuẩn hóa giao diện (UI/UX) cho hệ thống **AI Study Assistant**, phiên bản **1.2**, tổng hợp theo [SRS.md](./SRS.md) (v1.3), [ARCHITECTURE.md](./ARCHITECTURE.md) (v1.2) và định hướng **Clean SaaS / Modern EdTech Workspace**.
 
 ---
 
@@ -58,3 +58,12 @@ Tài liệu chuẩn hóa giao diện (UI/UX) cho hệ thống **AI Study Assista
 - Luôn xử lý đủ `empty`, `error` (thông báo tiếng Việt rõ ràng, không lộ stack trace), và `success`.
 - Mọi thao tác xóa có hộp thoại xác nhận (`Modal.confirm`).
 - Hỗ trợ responsive tối thiểu ở `1920×1080` (Desktop) và `375×812` (Mobile).
+
+---
+
+## 6. Lịch sử cập nhật giao diện
+- **v1.2 (đồng bộ SRS v1.3 / ARCHITECTURE v1.2):**
+  - **Tech stack thực tế:** Triển khai bằng React 19 + TypeScript + Vite 8 + TanStack Router + Tailwind CSS v4 + shadcn/ui (Radix).
+  - **Chọn số câu hỏi linh hoạt:** Đổi dropdown `5/10/15` thành hàng nút chọn nhanh **`5, 10, 15, 20, 30, 40, 50, 60`** kèm ô nhập số tùy chọn (`1–60`), hiển thị ghi chú tự động chia 2 đợt khi chọn trên 25 câu; đồng bộ ở trang Cài đặt.
+  - **Xem trước đề dài:** Bảng số thứ tự câu hỏi trong màn hình Xem trước có vùng cuộn (`max-h-72 overflow-y-auto`) để hiển thị gọn bộ đề 40–60 câu.
+  - **Hộp thoại “Sinh thêm câu (AI)” trên trang Chi tiết bộ đề:** Cho phép chọn tài liệu đã có, tải file mới hoặc dán văn bản; lọc theo chương/chủ đề; xem trước, chỉnh sửa, xóa bớt câu rồi nối trực tiếp vào cuối bộ đề (tối đa 300 câu/bộ đề).

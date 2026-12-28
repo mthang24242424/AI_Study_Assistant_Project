@@ -36,7 +36,7 @@ public class GeminiClient {
 			@Value("${app.gemini.api-key:}") String apiKey,
 			@Value("${app.gemini.model:gemini-3.5-flash-lite}") String model,
 			@Value("${app.gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl,
-			@Value("${app.gemini.timeout:PT45S}") Duration timeout) {
+			@Value("${app.gemini.timeout:PT90S}") Duration timeout) {
 		JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
 				HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
 		requestFactory.setReadTimeout(timeout);
@@ -175,7 +175,7 @@ public class GeminiClient {
 		Map<String, Object> body = Map.of(
 				"systemInstruction", Map.of("parts", List.of(Map.of("text", systemInstruction))),
 				"contents", List.of(Map.of("role", "user", "parts", parts)),
-				"generationConfig", Map.of("responseMimeType", "application/json"));
+				"generationConfig", Map.of("responseMimeType", "application/json", "maxOutputTokens", 32768));
 		return executeGenerate(body);
 	}
 
@@ -186,7 +186,7 @@ public class GeminiClient {
 		Map<String, Object> body = Map.of(
 				"systemInstruction", Map.of("parts", List.of(Map.of("text", prompt.systemInstruction()))),
 				"contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", prompt.userContent())))),
-				"generationConfig", Map.of("responseMimeType", "application/json"));
+				"generationConfig", Map.of("responseMimeType", "application/json", "maxOutputTokens", 32768));
 		return executeGenerate(body);
 	}
 

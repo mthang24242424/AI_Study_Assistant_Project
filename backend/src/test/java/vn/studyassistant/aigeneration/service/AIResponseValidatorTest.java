@@ -45,6 +45,23 @@ class AIResponseValidatorTest {
 				.isInstanceOf(AIResponseValidationException.class);
 	}
 
+	@Test
+	void deduplicatesAgainstExistingAndWithinBatch() {
+		var seen = java.util.Set.of(AIResponseValidator.normalizeQuestionText("Already asked?"));
+		List<GeneratedQuestion> result = validator.validateAndDeduplicate(
+				List.of(question(" already asked? "), question("New 1?"), question("new 1?"), question("New 2?")),
+				5, seen);
+		assertThat(result.stream().map(q -> q.questionText()).toList()).containsExactly("New 1?", "New 2?");
+	}
+
+	@Test
+	void throwsWhenAllQuestionsAreDuplicates() {
+		var seen = java.util.Set.of(AIResponseValidator.normalizeQuestionText("Only?"));
+		assertThatThrownBy(() -> validator.validateAndDeduplicate(List.of(question("only?")), 5, seen))
+				.isInstanceOf(AIResponseValidationException.class)
+				.hasMessageContaining("trùng lặp");
+	}
+
 	private GeneratedQuestion question(String text) {
 		return new GeneratedQuestion(text, Map.of("A", "a", "B", "b", "C", "c", "D", "d"), "A", "Giải thích", null);
 	}

@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
   downloadQuizPdf: vi.fn(),
   exportQuizPdf: vi.fn(),
   startAttempt: vi.fn(),
+  fetchSubjectDocuments: vi.fn(),
+  generateAdditionalQuestions: vi.fn(),
+  confirmAppendQuestions: vi.fn(),
   navigate: vi.fn(),
 }));
 
@@ -32,6 +35,17 @@ vi.mock("@/lib/quiz-api", () => ({
 
 vi.mock("@/lib/attempt-api", () => ({
   startAttempt: api.startAttempt,
+}));
+
+vi.mock("@/lib/document-api", () => ({
+  fetchSubjectDocuments: api.fetchSubjectDocuments,
+  fetchDocumentContent: vi.fn(),
+  uploadSubjectDocument: vi.fn(),
+}));
+
+vi.mock("@/lib/quiz-generation-api", () => ({
+  generateAdditionalQuestions: api.generateAdditionalQuestions,
+  confirmAppendQuestions: api.confirmAppendQuestions,
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -119,6 +133,7 @@ describe("QuizDetailPage", () => {
       title: "Ôn tập chuẩn hóa CSDL (Bản sao)",
     });
     api.exportQuizPdf.mockResolvedValue(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+    api.fetchSubjectDocuments.mockResolvedValue([]);
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
       writable: true,
@@ -202,5 +217,55 @@ describe("QuizDetailPage", () => {
         expect.anything(),
       ),
     );
+  });
+
+  it("opens append dialog, generates additional questions, and appends them to the quiz", async () => {
+    const newQuestion = {
+      question_text: "Dạng chuẩn BCNF yêu cầu điều kiện gì?",
+      options: {
+        A: "Mọi định thức đều là siêu khóa",
+        B: "Không có khóa ngoại",
+        C: "Chỉ có 1 thuộc tính",
+        D: "Mọi bảng đều tách đôi",
+      },
+      correct_answer: "A" as const,
+      explanation: "BCNF chặt hơn 3NF: với mọi X → Y không tầm thường, X phải là siêu khóa.",
+      source_reference: "Chương 4 - BCNF",
+    };
+    api.generateAdditionalQuestions.mockResolvedValue({
+      previewId: "preview-append-1",
+      expiresAt: "2026-12-28T15:00:00Z",
+      questions: [newQuestion],
+    });
+    api.confirmAppendQuestions.mockResolvedValue({
+      ...sampleQuiz,
+      questionCount: 2,
+      questions: [
+        ...sampleQuiz.questions,
+        { ...newQuestion, id: "question-2", order_index: 2 },
+      ],
+    });
+
+    render(<QuizDetailPage quizId="quiz-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Sinh thêm câu \(AI\)/ }));
+
+    expect(await screen.findByText("Sinh thêm câu hỏi bằng AI")).toBeInTheDocument();
+    const textarea = await screen.findByLabelText("Văn bản nguồn");
+    fireEvent.change(textarea, {
+      target: { value: "Nội dung chuẩn hóa dữ liệu BCNF chi tiết. ".repeat(10) },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Tạo câu hỏi xem trước/ }));
+    expect(await screen.findByDisplayValue("Dạng chuẩn BCNF yêu cầu điều kiện gì?")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Thêm 1 câu vào bộ đề/ }));
+    await waitFor(() =>
+      expect(api.confirmAppendQuestions).toHaveBeenCalledWith("quiz-1", {
+        previewId: "preview-append-1",
+        questions: [newQuestion],
+      }),
+    );
+    expect(await screen.findByText("Dạng chuẩn BCNF yêu cầu điều kiện gì?")).toBeInTheDocument();
+    expect(screen.getByText(/Đã thêm 1 câu hỏi mới vào bộ đề/)).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-const MAX_DEFAULT_CHARS = 15_000;
+const MAX_DEFAULT_CHARS = 60_000;
 
 const HEADING_PATTERN =
   /^(?:chương|bài|phần|mục|chapter|unit|lesson)\s+[\dIVXLCDM]+(?:[.:–\-\s].*)?$/i;
@@ -31,7 +31,7 @@ function cutCleanly(raw: string, budget: number): string {
 }
 
 function sampleBalancedDocument(normalized: string, maxChars: number): string {
-  const headings = extractDocumentHeadings(normalized, 6);
+  const headings = extractDocumentHeadings(normalized, 12);
   if (headings.length >= 2) {
     const perSection = Math.max(800, Math.floor((maxChars - headings.length * 8) / headings.length));
     const lower = normalized.toLowerCase();

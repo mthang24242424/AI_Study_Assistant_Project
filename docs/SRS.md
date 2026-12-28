@@ -2,7 +2,7 @@
 
 **Tên dự án:** Hệ thống Trợ lý ôn thi thông minh tích hợp AI (AI Study
 Assistant)\
-**Phiên bản:** 1.2\
+**Phiên bản:** 1.3\
 **Loại hình dự án:** Ứng dụng Web -- Đồ án môn học cá nhân\
 **Trạng thái:** Bản đặc tả cập nhật, làm cơ sở phân tích, thiết kế, phát
 triển và kiểm thử
@@ -31,6 +31,20 @@ triển và kiểm thử
                                       delete bảo toàn lịch sử thi,
                                       snapshot ôn câu sai, preview AI,
                                       file storage và PDFBox.
+
+  1.3                                 Nâng giới hạn sinh đề AI lên
+                                      1–60 câu/lần (preset 5, 10, 15,
+                                      20, 30, 40, 50, 60 hoặc nhập tay)
+                                      với cơ chế chia 2 đợt tự động
+                                      phía Backend cho đề trên 25 câu
+                                      (tối ưu Gemini API Free Tier);
+                                      nâng giới hạn văn bản nguồn BR-01
+                                      lên 150–60.000 ký tự; bổ sung
+                                      tính năng Sinh thêm câu hỏi vào
+                                      bộ đề đã có (tối đa 300 câu/bộ
+                                      đề, hỗ trợ đề cương ôn tập) với
+                                      chống trùng lặp và xem trước
+                                      trước khi nối.
   -----------------------------------------------------------------------
 
 ## MỤC LỤC
@@ -218,11 +232,13 @@ Các nội dung trên có thể xem xét ở phiên bản tiếp theo.
   ----------------------- ----------------------- ------------------------
   BR-01                   Độ dài văn bản đầu vào  Nội dung văn bản dùng để
                           AI                      sinh đề phải có từ 150
-                                                  đến 15.000 ký tự sau khi
+                                                  đến 60.000 ký tự sau khi
                                                   trích xuất và chuẩn hóa.
                                                   Nếu ngoài giới hạn, hệ
                                                   thống không gửi yêu cầu
-                                                  đến AI.
+                                                  đến AI. (Tệp PDF được
+                                                  gửi trực tiếp qua Gemini
+                                                  File API.)
 
   BR-02                   Giới hạn sinh đề AI     Mỗi tài khoản phải chờ
                                                   tối thiểu 30 giây giữa
@@ -276,10 +292,19 @@ Các nội dung trên có thể xem xét ở phiên bản tiếp theo.
                                                   một đáp án đúng duy nhất
                                                   và phần giải thích.
 
-  BR-08                   Số lượng câu hỏi        Người dùng được chọn 5,
-                                                  10 hoặc 15 câu. Bộ đề
-                                                  chỉ được lưu nếu có số
-                                                  câu hợp lệ theo cấu hình
+  BR-08                   Số lượng câu hỏi        Người dùng được chọn từ
+                                                  1 đến 60 câu/lần (mức
+                                                  nhanh: 5, 10, 15, 20,
+                                                  30, 40, 50, 60 hoặc nhập
+                                                  tay). Đề trên 25 câu tự
+                                                  động chia 2 đợt phía
+                                                  Backend và gộp thành 1
+                                                  bản xem trước duy nhất.
+                                                  Hỗ trợ nối thêm câu hỏi
+                                                  vào bộ đề đã có tối đa
+                                                  300 câu/bộ đề. Bộ đề chỉ
+                                                  được lưu nếu có số câu
+                                                  hợp lệ theo cấu hình
                                                   hoặc người dùng xác nhận
                                                   số câu thực tế được AI
                                                   tạo ra sau khi hệ thống
@@ -571,7 +596,18 @@ chính xác tuyệt đối.
 **Luồng thay thế**
 
 -   3a. Người dùng chọn tài liệu đã tải lên: Backend lấy nội dung trích
-    xuất và tiếp tục bước 5.
+    xuất (hoặc PDF gốc qua Gemini File API) và tiếp tục bước 5.
+-   6b. Đề có trên 25 câu (26–60 câu): Backend tự động chia thành 2 đợt
+    gọi Gemini (nghỉ ngắn giữa 2 đợt để tránh vượt RPM Free Tier), gửi
+    kèm danh sách câu hỏi đợt 1 để tránh lặp ý, lọc trùng mềm và gộp
+    thành một bản xem trước duy nhất; toàn bộ chỉ tính 1 lượt rate limit.
+    Nếu đợt 2 gặp lỗi sau khi đợt 1 đã thành công, hệ thống giữ lại các
+    câu hợp lệ của đợt 1 và thông báo số câu thực tế.
+-   6c. Sinh thêm câu hỏi vào bộ đề đã có (làm đề cương ôn tập tối đa
+    300 câu/bộ đề): Từ trang chi tiết bộ đề, người học chọn tài liệu/văn
+    bản và số câu bổ sung; Backend nạp danh sách câu hiện có để tránh
+    trùng lặp, tạo preview gắn `targetQuizId`, cho phép chỉnh sửa trước
+    khi nối tiếp `order_index` vào cuối bộ đề.
 -   9a. AI tạo ít câu hơn yêu cầu nhưng vẫn có câu hợp lệ: Hệ thống
     thông báo số câu thực tế và cho phép người dùng quyết định tiếp tục
     hoặc hủy.
@@ -998,7 +1034,15 @@ Backend chỉ chấp nhận preview còn hạn, chưa dùng và thuộc người
   ----------------------- ------------------------------------- -----------------------
   POST                    `/api/quizzes/generate`               Gửi nội dung và cấu
                                                                 hình để AI tạo bản xem
-                                                                trước, chưa lưu
+                                                                trước (1–60 câu), chưa lưu
+
+  POST                    `/api/quizzes/{quizId}/questions/generate`  Sinh bản xem trước các câu
+                                                                      hỏi bổ sung cho bộ đề đã có
+                                                                      (chống trùng câu hiện có)
+
+  POST                    `/api/quizzes/{quizId}/questions/append`    Xác nhận preview và nối câu
+                                                                      hỏi mới vào cuối bộ đề
+                                                                      (tối đa 300 câu/bộ đề)
 
   POST                    `/api/subjects/{subjectId}/quizzes`   Xác nhận và lưu bộ đề
                                                                 đã xem trước

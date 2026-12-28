@@ -6,9 +6,9 @@
 | Tên dự án | Hệ thống Trợ lý ôn thi thông minh tích hợp AI |
 | Tên tài liệu | System Architecture Document |
 | Tên file | `ARCHITECTURE.md` |
-| Phiên bản | 1.1 |
-| Trạng thái | Bản thiết kế đề xuất, dùng làm cơ sở triển khai |
-| Tài liệu liên quan | SRS phiên bản 1.2 |
+| Phiên bản | 1.2 |
+| Trạng thái | Bản thiết kế cập nhật, đang triển khai |
+| Tài liệu liên quan | SRS phiên bản 1.3 |
 | Loại hệ thống | Ứng dụng Web – đồ án môn học cá nhân |
 
 ---
@@ -19,6 +19,7 @@
 |---|---|
 | 1.0 | Xây dựng kiến trúc tổng thể, kiến trúc Frontend/Backend, luồng nghiệp vụ, tích hợp AI, bảo mật và triển khai dựa trên SRS 1.1. |
 | 1.1 | Đồng bộ với SRS 1.2; chốt JWT cookie/CSRF, chính sách xóa bảo toàn lịch sử, AI preview, snapshot review, storage và PDFBox. |
+| 1.2 | Đồng bộ với SRS 1.3; bổ sung cơ chế auto-batching 2 đợt cho đề 26–60 câu (tối ưu Gemini Free Tier), nâng trần văn bản nguồn lên 60.000 ký tự, `GEMINI_TIMEOUT=PT90S`, `maxOutputTokens=32768`, và luồng sinh thêm câu hỏi nối vào bộ đề đã có bằng `targetQuizId` trong JSONB preview (không đổi schema DB). |
 
 # 1. Giới thiệu
 
@@ -430,6 +431,8 @@ Các thành phần có thể được tổ chức gọn hơn khi lập trình, n
 
 ## 7.3. Luồng sinh đề
 
+Với yêu cầu **≤ 25 câu**, Backend gọi Gemini trong **1 request duy nhất** để tiết kiệm RPD/TPM trên Gemini API Free Tier. Với yêu cầu **26–60 câu** (ví dụ 40 câu = `20 + 20`, 60 câu = `30 + 30`), Backend tự động chia thành **2 đợt** gọi tuần tự có khoảng nghỉ cấu hình (`app.gemini.batch-delay-ms`, mặc định `2000ms`), truyền danh sách tóm tắt các câu đã sinh ở đợt 1 (tối đa 120 câu gần nhất) sang đợt 2 để tránh lặp ý, lọc trùng mềm và gộp thành **1 bản xem trước duy nhất** (chỉ tính 1 lượt rate limit phía người dùng). Khi sinh đề ≥ 25 câu, `PromptBuilder` bổ sung chỉ dẫn viết giải thích súc tích 1–2 câu để tối ưu độ dài JSON.
+
 ```mermaid
 sequenceDiagram
     actor User as Người học
@@ -485,14 +488,16 @@ Bản preview phải được quản lý phía Backend, không coi dữ liệu d
 - Backend tạo Quiz và Questions từ dữ liệu preview đã được validate.
 - Preview được đánh dấu đã sử dụng hoặc xóa theo chính sách.
 - Nếu người dùng chỉnh sửa nội dung preview trên giao diện, Backend phải nhận và validate lại phần thay đổi trước khi lưu.
+- **Mở rộng v1.2 — Preview nối thêm câu (`confirmAppend`):** Không cần migration schema mới; `validated_payload` JSONB lưu thêm trường tùy chọn `targetQuizId`. Khi xác nhận qua `POST /api/quizzes/{quizId}/questions/append`, Backend khóa cả preview và quiz (`FOR UPDATE`), xác minh `targetQuizId` khớp `quizId`, kiểm tra tổng số câu không vượt 300, và gán `order_index` bắt đầu từ `COALESCE(MAX(order_index), 0) + 1` (tránh xung đột unique index khi bộ đề từng xóa câu hỏi ở giữa). Preview nối thêm không được dùng để tạo mới bộ đề qua `confirm`, và ngược lại.
 
 Cách lưu preview (Database hoặc bộ nhớ tạm có thời hạn) là quyết định triển khai. Với đồ án, có thể dùng bảng lưu preview trong PostgreSQL để đơn giản hóa việc quản lý trạng thái và quyền sở hữu.
 
 ## 7.6. Giới hạn và lỗi AI
 
-- Áp dụng giới hạn số lần gọi theo BR-02 của SRS.
-- Không gọi AI nếu văn bản trích xuất không thỏa BR-01.
-- Có timeout cho request ra ngoài.
+- Áp dụng giới hạn số lần gọi theo BR-02 của SRS (đề 26–60 câu chia 2 đợt vẫn chỉ tính 1 lượt đặt chỗ).
+- Không gọi AI nếu văn bản trích xuất không thỏa BR-01 (150–60.000 ký tự).
+- Có timeout cho request ra ngoài (`GEMINI_TIMEOUT`, mặc định `PT90S`) và cấu hình `maxOutputTokens=32768` để tránh cắt cụt JSON ở batch lớn (25–30 câu).
+- Lọc trùng câu hỏi nhẹ nhàng qua `AIResponseValidator.validateAndDeduplicate` khi gom đợt; nếu đợt 2 thất bại sau khi đợt 1 đã có câu hợp lệ, giữ lại kết quả đợt 1 trả về preview thay vì hủy toàn bộ và lãng phí quota Free Tier.
 - Xử lý các trường hợp API Key sai, hết quota, lỗi mạng, timeout và response không hợp lệ.
 - Không trả API Key hoặc thông tin bí mật trong thông báo lỗi.
 - Không tự động retry vô hạn.

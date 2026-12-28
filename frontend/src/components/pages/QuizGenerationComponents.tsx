@@ -8,13 +8,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/layout/PageLayout";
 import { formatFileSize } from "@/lib/document-helpers";
 import { extractApiError } from "@/lib/api-client";
+import {
+  parseQuestionCount,
+  QuestionCountField,
+  SINGLE_BATCH_THRESHOLD,
+} from "@/components/pages/QuestionCountField";
 import type { SubjectDetectionResult } from "@/lib/subject-detect";
 import type { StudyDocument } from "@/types/document";
 import type { Subject } from "@/types/subject";
 import type { QuizDifficulty } from "@/types/quiz-generation";
 
+export { parseQuestionCount, QuestionCountField, SINGLE_BATCH_THRESHOLD };
 export type QuizSourceMode = "upload" | "document" | "text";
-const MAX_SOURCE_CHARS = 15_000;
+export const MAX_SOURCE_CHARS = 60_000;
 
 export const OPTION_KEYS = ["A", "B", "C", "D"] as const;
 export const DIFFICULTIES: { value: QuizDifficulty; label: string }[] = [
@@ -27,12 +33,6 @@ export const selectClass =
 
 export function isDifficulty(value: string): value is QuizDifficulty {
   return DIFFICULTIES.some((item) => item.value === value);
-}
-
-export function parseQuestionCount(value: string): 5 | 10 | 15 {
-  if (value === "10") return 10;
-  if (value === "15") return 15;
-  return 5;
 }
 
 export function StepHeading({
@@ -160,8 +160,8 @@ export function QuizSourceForm({
   detectedHeadings: string[];
   title: string;
   setTitle: Dispatch<SetStateAction<string>>;
-  numberOfQuestions: 5 | 10 | 15;
-  setNumberOfQuestions: Dispatch<SetStateAction<5 | 10 | 15>>;
+  numberOfQuestions: number;
+  setNumberOfQuestions: Dispatch<SetStateAction<number>>;
   difficulty: QuizDifficulty;
   setDifficulty: Dispatch<SetStateAction<QuizDifficulty>>;
   onGenerate: () => void;
@@ -342,8 +342,8 @@ export function QuizSourceForm({
                       (textLength > MAX_SOURCE_CHARS ? "text-destructive" : "text-muted-foreground")
                     }
                   >
-                    <span>Yêu cầu từ 150 đến 15.000 ký tự.</span>
-                    <span>{textLength.toLocaleString("vi-VN")} / 15.000</span>
+                    <span>Yêu cầu từ 150 đến 60.000 ký tự.</span>
+                    <span>{textLength.toLocaleString("vi-VN")} / 60.000</span>
                   </div>
                 </div>
               ) : (
@@ -458,23 +458,12 @@ export function QuizSourceForm({
               )}
             </div>
           )}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-2 text-sm font-medium text-ink">
-              Số câu hỏi
-              <select
-                className={selectClass}
-                value={numberOfQuestions}
-                onChange={(event) =>
-                  setNumberOfQuestions(parseQuestionCount(event.target.value))
-                }
-              >
-                {[5, 10, 15].map((count) => (
-                  <option key={count} value={count}>
-                    {count} câu
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <QuestionCountField
+              value={numberOfQuestions}
+              onChange={(next) => setNumberOfQuestions(next)}
+              disabled={generating}
+            />
             <label className="space-y-2 text-sm font-medium text-ink">
               Độ khó
               <select
@@ -506,7 +495,11 @@ export function QuizSourceForm({
             }
           >
             {generating ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
-            {generating ? "Đang tạo bản xem trước…" : "Tạo bản xem trước"}
+            {generating
+              ? numberOfQuestions > SINGLE_BATCH_THRESHOLD
+                ? "Đang sinh bộ đề (2 đợt)…"
+                : "Đang tạo bản xem trước…"
+              : "Tạo bản xem trước"}
           </Button>
         </div>
       </div>
@@ -550,7 +543,7 @@ export function ErrorAlert({ message }: { message: string }) {
 export function formatGenerationError(cause: unknown): string {
   const error = extractApiError(cause);
   if (error.code === "INVALID_SOURCE_LENGTH") {
-    return "Văn bản nguồn phải có từ 150 đến 15.000 ký tự. Hãy kiểm tra nội dung rồi thử lại.";
+    return "Văn bản nguồn phải có từ 150 đến 60.000 ký tự. Hãy kiểm tra nội dung rồi thử lại.";
   }
   if (error.status === 429) {
     const retryAt = readRetryAt(cause);

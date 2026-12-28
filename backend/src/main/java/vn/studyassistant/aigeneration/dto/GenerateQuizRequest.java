@@ -8,7 +8,7 @@ import java.util.UUID;
 public record GenerateQuizRequest(
 		@NotNull UUID subjectId,
 		String sourceText,
-		@Min(1) @Max(50) int numberOfQuestions,
+		@Min(1) @Max(60) int numberOfQuestions,
 		@NotNull Difficulty difficulty,
 		UUID documentId,
 		String focus) {

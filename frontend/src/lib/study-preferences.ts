@@ -1,8 +1,13 @@
 import type { QuizDifficulty } from "@/types/quiz-generation";
 
+export const QUESTION_COUNT_PRESETS = [5, 10, 15, 20, 30, 40, 50, 60] as const;
+export const MIN_QUESTION_COUNT = 1;
+export const MAX_QUESTION_COUNT = 60;
+export const MAX_QUIZ_TOTAL_QUESTIONS = 300;
+
 export interface StudyPreferences {
   weeklyGoalHours: number;
-  defaultQuestionCount: 5 | 10 | 15;
+  defaultQuestionCount: number;
   defaultDifficulty: QuizDifficulty;
   studyReminders: boolean;
   weeklySummary: boolean;
@@ -43,7 +48,10 @@ export function loadStudyPreferences(): StudyPreferences {
           ? weekly
           : DEFAULT_STUDY_PREFERENCES.weeklyGoalHours,
       defaultQuestionCount:
-        count === 5 || count === 10 || count === 15
+        typeof count === "number" &&
+        Number.isInteger(count) &&
+        count >= MIN_QUESTION_COUNT &&
+        count <= MAX_QUESTION_COUNT
           ? count
           : DEFAULT_STUDY_PREFERENCES.defaultQuestionCount,
       defaultDifficulty:

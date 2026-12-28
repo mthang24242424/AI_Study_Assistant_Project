@@ -13,8 +13,21 @@ export interface GenerateQuizPayload {
   sourceText?: string;
   documentId?: string;
   focus?: string;
-  numberOfQuestions: 5 | 10 | 15;
+  numberOfQuestions: number;
   difficulty: QuizDifficulty;
+}
+
+export interface AppendQuestionsGeneratePayload {
+  sourceText?: string;
+  documentId?: string;
+  focus?: string;
+  numberOfQuestions: number;
+  difficulty: QuizDifficulty;
+}
+
+export interface ConfirmAppendQuestionsPayload {
+  previewId: string;
+  questions: GeneratedQuestion[];
 }
 
 export interface QuizPreview {

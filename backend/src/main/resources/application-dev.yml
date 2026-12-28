@@ -34,6 +34,7 @@ app:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
-    timeout: ${GEMINI_TIMEOUT:PT45S}
+    timeout: ${GEMINI_TIMEOUT:PT90S}
+    batch-delay-ms: ${GEMINI_BATCH_DELAY_MS:2000}
   storage:
     upload-dir: ${UPLOAD_DIR:../storage/uploads}

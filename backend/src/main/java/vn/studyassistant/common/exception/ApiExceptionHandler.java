@@ -139,7 +139,7 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(InvalidSourceLengthException.class)
 	ResponseEntity<ApiErrorResponse> handleInvalidSourceLength(InvalidSourceLengthException exception) {
 		return error(HttpStatus.BAD_REQUEST, "INVALID_SOURCE_LENGTH", exception.getMessage(),
-				Map.of("sourceText", "Độ dài hiện tại: " + exception.getActualLength() + " ký tự; yêu cầu từ 150 đến 15.000"));
+				Map.of("sourceText", "Độ dài hiện tại: " + exception.getActualLength() + " ký tự; yêu cầu từ 150 đến 60.000"));
 	}
 
 	@ExceptionHandler(InvalidAIResponseException.class)

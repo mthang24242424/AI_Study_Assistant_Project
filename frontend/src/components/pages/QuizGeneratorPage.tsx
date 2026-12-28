@@ -40,7 +40,7 @@ import type {
   QuizDifficulty,
 } from "@/types/quiz-generation";
 
-const MAX_AI_CHARS = 15_000;
+const MAX_AI_CHARS = 60_000;
 
 function stripFileExtension(name: string): string {
   return name.replace(/\.(pdf|txt)$/i, "").trim();
@@ -72,7 +72,7 @@ export function QuizGeneratorPage({
   const [focusTopic, setFocusTopic] = useState("");
   const [detectedHeadings, setDetectedHeadings] = useState<string[]>([]);
   const [title, setTitle] = useState("");
-  const [numberOfQuestions, setNumberOfQuestions] = useState<5 | 10 | 15>(
+  const [numberOfQuestions, setNumberOfQuestions] = useState<number>(
     () => loadStudyPreferences().defaultQuestionCount,
   );
   const [difficulty, setDifficulty] = useState<QuizDifficulty>(
@@ -254,7 +254,7 @@ export function QuizGeneratorPage({
         return;
       }
       if (textLength < 150 || textLength > MAX_AI_CHARS) {
-        setPageError("Văn bản nguồn phải có từ 150 đến 15.000 ký tự sau khi chuẩn hóa.");
+        setPageError("Văn bản nguồn phải có từ 150 đến 60.000 ký tự sau khi chuẩn hóa.");
         return;
       }
     }
@@ -351,8 +351,8 @@ export function QuizGeneratorPage({
       if (clamped.trimmed) {
         setTrimmedNotice(
           focusTopic.trim()
-            ? `Đã lọc phần tài liệu theo “${focusTopic.trim()}” (tối đa 15.000 ký tự trên tổng ${clamped.originalLength.toLocaleString("vi-VN")} ký tự).`
-            : `Tài liệu dài ${clamped.originalLength.toLocaleString("vi-VN")} ký tự; AI đã trích 15.000 ký tự đầu tiên để tạo câu hỏi.`,
+            ? `Đã lọc phần tài liệu theo “${focusTopic.trim()}” (tối đa 60.000 ký tự trên tổng ${clamped.originalLength.toLocaleString("vi-VN")} ký tự).`
+            : `Tài liệu dài ${clamped.originalLength.toLocaleString("vi-VN")} ký tự; AI đã trích 60.000 ký tự cân đối các chương để tạo câu hỏi.`,
         );
       }
 
