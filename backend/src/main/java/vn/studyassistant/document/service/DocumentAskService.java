@@ -171,7 +171,7 @@ public class DocumentAskService {
 			stripped = stripped.substring(comma + 1).trim();
 		}
 		if (stripped.length() > MAX_PAGE_IMAGE_BASE64_CHARS) {
-			throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Ảnh trang PDF vượt quá dung lượng cho phép.");
+			throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Ảnh trang PDF vượt quá dung lượng cho phép.");
 		}
 		return stripped.isEmpty() ? null : stripped;
 	}
