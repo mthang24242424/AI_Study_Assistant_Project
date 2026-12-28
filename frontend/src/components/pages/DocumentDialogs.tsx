@@ -1,5 +1,5 @@
-import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
-import { LoaderCircle, Sparkles, Upload } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
+import { Download, ExternalLink, LoaderCircle, MessageSquareText, Sparkles, Upload } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertDialog,
@@ -20,6 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DocumentAiChatPanel } from "@/components/pages/DocumentAiChatPanel";
+import { PdfSelectionViewer } from "@/components/pages/PdfSelectionViewer";
+import { getDocumentFileUrl } from "@/lib/document-api";
 import { formatFileSize } from "@/lib/document-helpers";
 import type { SubjectDetectionResult } from "@/lib/subject-detect";
 import type { StudyDocument } from "@/types/document";
@@ -282,35 +285,175 @@ export function DocumentPreviewDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  previewing: DocumentWithSubject | null;
+  previewing: (StudyDocument & { subject_name?: string }) | null;
   content: string;
   contentLoading: boolean;
   contentError: string;
 }) {
+  const [chatOpen, setChatOpen] = useState(false);
+  const [selectedText, setSelectedText] = useState("");
+  const [selectedPage, setSelectedPage] = useState<number | null>(null);
+  const [currentPdfPage, setCurrentPdfPage] = useState<number>(1);
+  const [textFloatingAsk, setTextFloatingAsk] = useState<{ text: string; top: number; left: number } | null>(null);
+  const textContainerRef = useRef<HTMLDivElement>(null);
+  const capturePageImageRef = useRef<(() => string | null) | null>(null);
+  const isPdf = previewing?.file_type === "PDF";
+
+  useEffect(() => {
+    if (open) {
+      setChatOpen(false);
+      setSelectedText("");
+      setSelectedPage(null);
+      setCurrentPdfPage(1);
+      setTextFloatingAsk(null);
+    }
+  }, [open, previewing?.id]);
+
+  function handleAskSelection(text: string, pageNumber: number | null) {
+    setSelectedText(text);
+    setSelectedPage(pageNumber);
+    setChatOpen(true);
+  }
+
+  function handleTextMouseUp() {
+    const container = textContainerRef.current;
+    if (!container) return;
+    const selection = window.getSelection();
+    const picked = selection?.toString().trim() ?? "";
+    if (!selection || selection.rangeCount === 0 || picked.length < 2) {
+      setTextFloatingAsk(null);
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (!container.contains(range.commonAncestorContainer)) {
+      setTextFloatingAsk(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    setTextFloatingAsk({
+      text: picked,
+      top: Math.max(8, rect.top - containerRect.top + container.scrollTop - 40),
+      left: Math.max(8, rect.left - containerRect.left + container.scrollLeft + rect.width / 2 - 44),
+    });
+  }
+
+  const fileUrl = previewing ? getDocumentFileUrl(previewing.id) : "";
+  const downloadUrl = previewing ? getDocumentFileUrl(previewing.id, true) : "";
+
+  const renderTextView = () =>
+    contentLoading ? (
+      <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+        <LoaderCircle className="size-4 animate-spin" /> Đang tải nội dung…
+      </div>
+    ) : contentError ? (
+      <p role="alert" className="text-sm text-destructive">
+        {contentError}
+      </p>
+    ) : (
+      <div ref={textContainerRef} onMouseUp={handleTextMouseUp} className="relative">
+        <pre className="h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/50 p-4 text-sm leading-6 text-ink">
+          {content}
+        </pre>
+        {textFloatingAsk && (
+          <button
+            type="button"
+            style={{ top: textFloatingAsk.top, left: textFloatingAsk.left }}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onClick={() => {
+              const picked = textFloatingAsk.text;
+              setTextFloatingAsk(null);
+              window.getSelection()?.removeAllRanges();
+              handleAskSelection(picked, null);
+            }}
+            className="absolute z-20 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-lg transition hover:bg-primary/90"
+          >
+            <Sparkles className="size-3.5" />
+            Hỏi AI
+          </button>
+        )}
+      </div>
+    );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent
+        className={`max-h-[92vh] overflow-y-auto ${chatOpen ? "sm:max-w-6xl" : "sm:max-w-4xl"}`}
+      >
         <DialogHeader>
-          <DialogTitle>Nội dung trích xuất</DialogTitle>
+          <DialogTitle>{previewing?.title ?? "Xem tài liệu"}</DialogTitle>
           <DialogDescription>
-            {previewing?.file_name} · {previewing?.subject_name}
+            {previewing?.file_name}
+            {previewing?.subject_name ? ` · ${previewing.subject_name}` : ""}
           </DialogDescription>
         </DialogHeader>
-        {contentLoading ? (
-          <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-            <LoaderCircle className="size-4 animate-spin" /> Đang tải nội dung…
-          </div>
-        ) : contentError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {contentError}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+          <p className="text-xs text-muted-foreground">
+            {isPdf
+              ? "Bôi đen đoạn văn trên PDF để hỏi AI, hoặc bấm nút Hỏi AI để đặt câu hỏi bất kỳ."
+              : "Bôi đen nội dung văn bản để hỏi AI, hoặc bấm nút Hỏi AI."}
           </p>
-        ) : (
-          <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/50 p-4 text-sm leading-6 text-ink">
-            {content}
-          </pre>
-        )}
+          <Button
+            type="button"
+            variant={chatOpen ? "default" : "outline"}
+            size="sm"
+            onClick={() => setChatOpen((prev) => !prev)}
+          >
+            <MessageSquareText />
+            {chatOpen ? "Ẩn chat AI" : "Hỏi AI"}
+          </Button>
+        </div>
+
+        <div className={`grid gap-4 ${chatOpen ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
+          <div className="min-w-0">
+            {previewing && isPdf ? (
+              <PdfSelectionViewer
+                fileUrl={fileUrl}
+                fileName={previewing.file_name}
+                onAskSelection={(text, pageNumber) => handleAskSelection(text, pageNumber)}
+                onPageChange={setCurrentPdfPage}
+                capturePageImageRef={capturePageImageRef}
+              />
+            ) : (
+              renderTextView()
+            )}
+          </div>
+          {chatOpen && previewing && (
+            <DocumentAiChatPanel
+              documentId={previewing.id}
+              documentTitle={previewing.title}
+              selectedText={selectedText}
+              selectedPage={selectedPage}
+              currentPage={isPdf ? currentPdfPage : null}
+              {...(isPdf
+                ? { getPageImage: () => capturePageImageRef.current?.() ?? null }
+                : {})}
+              onClearSelectedText={() => {
+                setSelectedText("");
+                setSelectedPage(null);
+              }}
+              onClose={() => setChatOpen(false)}
+            />
+          )}
+        </div>
+
         {previewing && (
-          <DialogFooter>
+          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <a href={fileUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink /> Mở tab mới
+                </a>
+              </Button>
+              <Button asChild variant="outline">
+                <a href={downloadUrl} download={previewing.file_name}>
+                  <Download /> Tải file gốc
+                </a>
+              </Button>
+            </div>
             <Button asChild>
               <Link
                 to="/quiz-generator"

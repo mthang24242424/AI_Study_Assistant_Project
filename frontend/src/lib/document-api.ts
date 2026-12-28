@@ -23,6 +23,33 @@ export async function fetchDocumentContent(id: string): Promise<string> {
   return response.data;
 }
 
+export function getDocumentFileUrl(id: string, download = false): string {
+  return `/api/documents/${id}/file${download ? "?download=true" : ""}`;
+}
+
+export interface DocumentChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface DocumentAskResponse {
+  answer: string;
+}
+
+export async function askDocumentAi(
+  id: string,
+  payload: {
+    selected_text?: string;
+    question: string;
+    page_number?: number;
+    page_image_base64?: string;
+    history?: DocumentChatMessage[];
+  },
+): Promise<DocumentAskResponse> {
+  const response = await apiClient.post<DocumentAskResponse>(`/documents/${id}/ask`, payload);
+  return response.data;
+}
+
 export async function deleteDocument(id: string): Promise<void> {
   await apiClient.delete(`/documents/${id}`);
 }

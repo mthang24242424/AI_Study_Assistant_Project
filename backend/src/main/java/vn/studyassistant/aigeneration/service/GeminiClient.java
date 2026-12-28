@@ -108,6 +108,77 @@ public class GeminiClient {
 		return "";
 	}
 
+	public record ChatTurn(
+			String role,
+			String text,
+			String imageBase64,
+			String imageMimeType,
+			String fileUri,
+			String fileMimeType) {
+		public ChatTurn(String role, String text) {
+			this(role, text, null, null, null, null);
+		}
+
+		public ChatTurn(String role, String text, String imageBase64, String imageMimeType) {
+			this(role, text, imageBase64, imageMimeType, null, null);
+		}
+	}
+
+	public String generateChat(String systemInstruction, List<ChatTurn> turns) {
+		if (apiKey.isBlank()) {
+			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ AI chưa được cấu hình");
+		}
+		List<Map<String, Object>> contents = new ArrayList<>();
+		for (ChatTurn turn : turns) {
+			String geminiRole = "assistant".equalsIgnoreCase(turn.role()) || "model".equalsIgnoreCase(turn.role())
+					? "model"
+					: "user";
+			List<Map<String, Object>> parts = new ArrayList<>();
+			if (turn.fileUri() != null && !turn.fileUri().isBlank()) {
+				String fileMime = turn.fileMimeType() == null || turn.fileMimeType().isBlank()
+						? "application/pdf"
+						: turn.fileMimeType();
+				parts.add(Map.of(
+						"fileData",
+						Map.of("mimeType", fileMime, "fileUri", turn.fileUri())));
+			}
+			if (turn.imageBase64() != null && !turn.imageBase64().isBlank()) {
+				String mimeType = turn.imageMimeType() == null || turn.imageMimeType().isBlank()
+						? "image/jpeg"
+						: turn.imageMimeType();
+				parts.add(Map.of(
+						"inlineData",
+						Map.of("mimeType", mimeType, "data", turn.imageBase64())));
+			}
+			parts.add(Map.of("text", turn.text()));
+			contents.add(Map.of(
+					"role", geminiRole,
+					"parts", parts));
+		}
+		Map<String, Object> body = Map.of(
+				"systemInstruction", Map.of("parts", List.of(Map.of("text", systemInstruction))),
+				"contents", contents);
+		return executeGenerate(body);
+	}
+
+	public String generateFromFile(
+			String systemInstruction,
+			String userContent,
+			String fileUri,
+			String fileMimeType) {
+		if (apiKey.isBlank()) {
+			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ AI chưa được cấu hình");
+		}
+		List<Map<String, Object>> parts = List.of(
+				Map.of("fileData", Map.of("mimeType", fileMimeType, "fileUri", fileUri)),
+				Map.of("text", userContent));
+		Map<String, Object> body = Map.of(
+				"systemInstruction", Map.of("parts", List.of(Map.of("text", systemInstruction))),
+				"contents", List.of(Map.of("role", "user", "parts", parts)),
+				"generationConfig", Map.of("responseMimeType", "application/json"));
+		return executeGenerate(body);
+	}
+
 	public String generate(PromptBuilder.Prompt prompt) {
 		if (apiKey.isBlank()) {
 			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ AI chưa được cấu hình");
@@ -116,6 +187,10 @@ public class GeminiClient {
 				"systemInstruction", Map.of("parts", List.of(Map.of("text", prompt.systemInstruction()))),
 				"contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", prompt.userContent())))),
 				"generationConfig", Map.of("responseMimeType", "application/json"));
+		return executeGenerate(body);
+	}
+
+	private String executeGenerate(Map<String, Object> body) {
 		try {
 			String response = client.post().uri(endpoint).contentType(MediaType.APPLICATION_JSON)
 					.header("x-goog-api-key", apiKey).body(body).retrieve().body(String.class);

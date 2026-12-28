@@ -23,6 +23,8 @@ class FileStorageServiceTest {
 
 		assertTrue(internalName.matches("[0-9a-fA-F-]{36}\\.txt"));
 		assertEquals("content", Files.readString(tempDir.resolve("private-uploads").resolve(internalName)));
+		assertEquals("content", new String(storage.read(internalName)));
+		assertThrows(IllegalArgumentException.class, () -> storage.read("..\\outside.txt"));
 		assertThrows(IllegalArgumentException.class, () -> storage.delete("..\\outside.txt"));
 		storage.delete(internalName);
 		assertTrue(Files.notExists(tempDir.resolve("private-uploads").resolve(internalName)));

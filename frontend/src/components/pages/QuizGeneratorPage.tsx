@@ -298,8 +298,38 @@ export function QuizGeneratorPage({
         const uploaded = await uploadSubjectDocument(targetSubjectId, selectedFile);
         setDocuments((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
         setDocumentId(uploaded.id);
+        const isPdfUpload = uploaded.file_type === "PDF";
+        if (isPdfUpload) {
+          const result = await generateQuizPreview({
+            subjectId: targetSubjectId,
+            documentId: uploaded.id,
+            ...(focusTopic.trim() ? { focus: focusTopic.trim() } : {}),
+            numberOfQuestions,
+            difficulty,
+          });
+          setPreview(result);
+          setQuestions(result.questions);
+          setGeneratedCount(result.questions.length);
+          setCurrentPage(0);
+          return;
+        }
         rawText = await fetchDocumentContent(uploaded.id);
       } else if (sourceMode === "document") {
+        const selectedDoc = documents.find((item) => item.id === documentId);
+        if (selectedDoc?.file_type === "PDF") {
+          const result = await generateQuizPreview({
+            subjectId: targetSubjectId,
+            documentId: selectedDoc.id,
+            ...(focusTopic.trim() ? { focus: focusTopic.trim() } : {}),
+            numberOfQuestions,
+            difficulty,
+          });
+          setPreview(result);
+          setQuestions(result.questions);
+          setGeneratedCount(result.questions.length);
+          setCurrentPage(0);
+          return;
+        }
         rawText = await fetchDocumentContent(documentId);
       } else {
         rawText = sourceText;

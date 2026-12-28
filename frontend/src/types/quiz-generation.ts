@@ -10,7 +10,9 @@ export interface GeneratedQuestion {
 
 export interface GenerateQuizPayload {
   subjectId: string;
-  sourceText: string;
+  sourceText?: string;
+  documentId?: string;
+  focus?: string;
   numberOfQuestions: 5 | 10 | 15;
   difficulty: QuizDifficulty;
 }

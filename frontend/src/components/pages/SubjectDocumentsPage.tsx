@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DocumentPreviewDialog } from "@/components/pages/DocumentDialogs";
 import { PageLayout, SectionCard, StatCard } from "@/components/layout/PageLayout";
 import { deleteDocument, fetchDocumentContent, fetchSubjectDocuments, uploadSubjectDocument } from "@/lib/document-api";
 import {
@@ -308,34 +308,14 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
         </>
       )}
 
-      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>Nội dung trích xuất</DialogTitle>
-            <DialogDescription>{previewing?.file_name}</DialogDescription>
-          </DialogHeader>
-          {contentLoading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" /> Đang tải nội dung…
-            </div>
-          ) : contentError ? (
-            <p role="alert" className="text-sm text-destructive">{contentError}</p>
-          ) : (
-            <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/50 p-4 text-sm leading-6 text-ink">
-              {content}
-            </pre>
-          )}
-          {previewing && (
-            <DialogFooter>
-              <Button asChild>
-                <Link to="/quiz-generator" search={{ subjectId, documentId: previewing.id }} onClick={() => setPreviewOpen(false)}>
-                  <Sparkles /> Tạo đề AI từ tài liệu này
-                </Link>
-              </Button>
-            </DialogFooter>
-          )}
-        </DialogContent>
-      </Dialog>
+      <DocumentPreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        previewing={previewing}
+        content={content}
+        contentLoading={contentLoading}
+        contentError={contentError}
+      />
 
       <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>
         <AlertDialogContent>

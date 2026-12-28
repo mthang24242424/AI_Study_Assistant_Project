@@ -20,7 +20,15 @@ vi.mock("@/lib/document-api", () => ({
   fetchSubjectDocuments: api.fetchSubjectDocuments,
   uploadSubjectDocument: api.uploadSubjectDocument,
   fetchDocumentContent: api.fetchDocumentContent,
+  getDocumentFileUrl: (id: string, download = false) =>
+    `/api/documents/${id}/file${download ? "?download=true" : ""}`,
+  askDocumentAi: vi.fn().mockResolvedValue({ answer: "Giải thích từ AI" }),
   deleteDocument: api.deleteDocument,
+}));
+vi.mock("@/components/pages/PdfSelectionViewer", () => ({
+  PdfSelectionViewer: ({ fileUrl, fileName }: { fileUrl: string; fileName: string }) => (
+    <div title={`Xem trước tệp ${fileName}`} data-file-url={fileUrl} />
+  ),
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children, ...props }: { to: string; children: ReactNode }) => <a href={to} {...props}>{children}</a>,
@@ -132,7 +140,15 @@ describe("SubjectDocumentsPage", () => {
     await screen.findByText("cells.pdf");
 
     fireEvent.click(screen.getByRole("button", { name: "Xem nội dung Chương tế bào" }));
-    expect(await screen.findByText("Nội dung trích xuất từ PDF")).toBeInTheDocument();
+    expect(await screen.findByTitle("Xem trước tệp cells.pdf")).toHaveAttribute(
+      "data-file-url",
+      "/api/documents/document-1/file",
+    );
+    expect(screen.getByRole("link", { name: "Tải file gốc" })).toHaveAttribute(
+      "href",
+      "/api/documents/document-1/file?download=true",
+    );
+    expect(screen.queryByRole("button", { name: "Nội dung trích xuất" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Xóa Chương tế bào" }));

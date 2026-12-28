@@ -97,6 +97,22 @@ public class DocumentService {
 		return document.getExtractedContent();
 	}
 
+	@Transactional(readOnly = true)
+	public StoredDocumentFile getFile(UUID userId, UUID documentId) {
+		StudyDocument document = findOwnedDocument(userId, documentId);
+		findOwnedActiveSubject(userId, document.getSubjectId());
+		try {
+			byte[] bytes = fileStorageService.read(document.getFilePath());
+			return new StoredDocumentFile(document.getFileName(), document.getFileType(), bytes);
+		} catch (IOException exception) {
+			logger.error("Unable to read stored document {}", documentId, exception);
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tệp gốc trên máy chủ");
+		}
+	}
+
+	public record StoredDocumentFile(String fileName, String fileType, byte[] bytes) {
+	}
+
 	@Transactional
 	public void delete(UUID userId, UUID documentId) {
 		StudyDocument document = findOwnedDocument(userId, documentId);

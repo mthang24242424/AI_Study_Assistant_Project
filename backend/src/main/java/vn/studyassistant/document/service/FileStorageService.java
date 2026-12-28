@@ -32,6 +32,10 @@ public class FileStorageService {
 		}
 	}
 
+	public byte[] read(String internalName) throws IOException {
+		return Files.readAllBytes(resolveInternalPath(internalName));
+	}
+
 	public void delete(String internalName) throws IOException {
 		Files.deleteIfExists(resolveInternalPath(internalName));
 	}
