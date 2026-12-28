@@ -66,7 +66,7 @@ public class AuthService {
 	public UserResponse updateFullName(UUID userId, UpdateProfileRequest request) {
 		User user = findUser(userId);
 		user.updateFullName(request.fullName().trim());
-		return toResponse(user);
+		return toResponse(userRepository.saveAndFlush(user));
 	}
 
 	private User findUser(UUID userId) {

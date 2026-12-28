@@ -1,6 +1,5 @@
 import { apiClient } from "@/lib/api-client";
-import { MAX_DOCUMENT_FILE_SIZE } from "@/lib/document-helpers";
-import { extractDocxText } from "@/lib/docx-extractor";
+import { validateDocumentFile } from "@/lib/document-helpers";
 import type { Subject } from "@/types/subject";
 
 export interface SubjectDetectionResult {
@@ -92,7 +91,7 @@ const DOMAIN_RULES: { subjectName: string; field: string; keywords: string[] }[]
 
 function cleanFileNameToSubject(fileName: string): string {
   const base = fileName
-    .replace(/\.(pdf|docx|txt)$/i, "")
+    .replace(/\.(pdf|txt)$/i, "")
     .replace(/[-_]+\d{8,}$/g, "")
     .replace(/[_-]+/g, " ")
     .trim();
@@ -175,30 +174,23 @@ export function detectSubjectLocally(
 export async function detectSubjectFromFile(
   file: File,
   subjects: Subject[],
-): Promise<{ detection: SubjectDetectionResult; extractedDocxText?: string }> {
+): Promise<{ detection: SubjectDetectionResult }> {
   const lower = file.name.toLowerCase();
-  let extractedDocxText: string | undefined;
   let localText = "";
+
+  if (validateDocumentFile(file)) {
+    return { detection: detectSubjectLocally(file.name, "", subjects) };
+  }
 
   const form = new FormData();
   form.append("fileName", file.name);
 
-  if (lower.endsWith(".docx")) {
-    extractedDocxText = await extractDocxText(file);
-    localText = extractedDocxText;
-    form.append("text", extractedDocxText.slice(0, 3500));
-  } else if (file.size > MAX_DOCUMENT_FILE_SIZE) {
-    return {
-      detection: detectSubjectLocally(file.name, "", subjects),
-    };
-  } else {
-    form.append("file", file);
-    if (lower.endsWith(".txt")) {
-      try {
-        localText = (await file.text()).slice(0, 3500);
-      } catch {
-        localText = "";
-      }
+  form.append("file", file);
+  if (lower.endsWith(".txt")) {
+    try {
+      localText = (await file.text()).slice(0, 3500);
+    } catch {
+      localText = "";
     }
   }
 
@@ -206,14 +198,8 @@ export async function detectSubjectFromFile(
     const response = await apiClient.post<SubjectDetectionResult>("/subjects/detect", form, {
       headers: { "Content-Type": "multipart/form-data" },
     });
-    return {
-      detection: response.data,
-      ...(extractedDocxText !== undefined ? { extractedDocxText } : {}),
-    };
+    return { detection: response.data };
   } catch {
-    return {
-      detection: detectSubjectLocally(file.name, localText, subjects),
-      ...(extractedDocxText !== undefined ? { extractedDocxText } : {}),
-    };
+    return { detection: detectSubjectLocally(file.name, localText, subjects) };
   }
 }

@@ -5,6 +5,7 @@ import { getInitials, useAuth } from "@/hooks/use-auth";
 import { fetchAttemptHistory, type AttemptHistoryItem } from "@/lib/attempt-api";
 import { fetchSubjectQuizzes } from "@/lib/quiz-api";
 import { fetchSubjects } from "@/lib/subject-api";
+import { loadStudyPreferences } from "@/lib/study-preferences";
 import type { QuizSummary } from "@/types/quiz";
 import type { Subject } from "@/types/subject";
 
@@ -20,6 +21,9 @@ export function AppHeader() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [inProgress, setInProgress] = useState<AttemptHistoryItem[]>([]);
   const [notifLoaded, setNotifLoaded] = useState(false);
+  const [studyRemindersEnabled, setStudyRemindersEnabled] = useState(
+    () => loadStudyPreferences().studyReminders,
+  );
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const notifBoxRef = useRef<HTMLDivElement>(null);
 
@@ -56,13 +60,23 @@ export function AppHeader() {
   async function toggleNotifications() {
     const next = !notifOpen;
     setNotifOpen(next);
+    setError("");
+    if (next) {
+      const remindersEnabled = loadStudyPreferences().studyReminders;
+      setStudyRemindersEnabled(remindersEnabled);
+      if (!remindersEnabled) {
+        setInProgress([]);
+        setNotifLoaded(false);
+        return;
+      }
+    }
     if (next && !notifLoaded) {
-      setNotifLoaded(true);
       try {
         const history = await fetchAttemptHistory({ page: 0, size: 10 });
         setInProgress(history.content.filter((item) => item.status === "IN_PROGRESS"));
+        setNotifLoaded(true);
       } catch {
-        // Ignore notification fetch failure.
+        setError("Không thể tải thông báo. Vui lòng thử lại.");
       }
     }
   }
@@ -119,6 +133,8 @@ export function AppHeader() {
         >
           <Search className="size-4 text-muted-foreground" />
           <input
+            id="header-search"
+            name="search"
             aria-label="Tìm kiếm"
             value={query}
             onFocus={() => {
@@ -198,14 +214,18 @@ export function AppHeader() {
           className="relative grid size-9 place-items-center rounded-xl hover:bg-muted"
         >
           <Bell className="size-5 text-ink" />
-          {inProgress.length > 0 && (
+          {studyRemindersEnabled && inProgress.length > 0 && (
             <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />
           )}
         </button>
         {notifOpen && (
           <div className="absolute right-0 top-11 z-40 w-80 rounded-2xl border bg-card p-4 shadow-lg">
             <p className="text-sm font-semibold text-ink">Hoạt động cần chú ý</p>
-            {inProgress.length > 0 ? (
+            {!studyRemindersEnabled ? (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Nhắc nhở bài thi đang làm dở đã tắt trong phần cài đặt.
+              </p>
+            ) : inProgress.length > 0 ? (
               <ul className="mt-3 space-y-2">
                 {inProgress.slice(0, 4).map((attempt) => (
                   <li key={attempt.attempt_id}>

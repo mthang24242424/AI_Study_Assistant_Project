@@ -96,16 +96,21 @@ public class AttemptEngineService {
 		return response(attempt);
 	}
 
-	@Transactional(readOnly = true)
+	@Transactional
 	public AttemptResponse result(UUID userId, UUID attemptId) {
-		Attempt attempt = findOwnedAttempt(userId, attemptId, false);
+		Attempt attempt = findOwnedAttempt(userId, attemptId, true);
 		if ("IN_PROGRESS".equals(attempt.status())) {
-			throw new ResponseStatusException(HttpStatus.CONFLICT, "Lượt thi chưa hoàn thành");
+			Instant now = Instant.now();
+			if (now.isBefore(attempt.deadlineAt())) {
+				throw new ResponseStatusException(HttpStatus.CONFLICT, "Lượt thi chưa hoàn thành");
+			}
+			grade(attempt, "TIMEOUT", now);
+			attempt = findOwnedAttempt(userId, attemptId, false);
 		}
 		return response(attempt);
 	}
 
-	@Transactional(readOnly = true)
+	@Transactional
 	public AttemptHistoryPageResponse history(UUID userId, int page, int size, UUID subjectId, UUID quizId,
 			Instant from, Instant to, String attemptType) {
 		if (page < 0 || size < 1 || size > 100) {
@@ -117,6 +122,7 @@ public class AttemptEngineService {
 		if (attemptType != null && !attemptType.isBlank() && !Set.of("NORMAL", "WRONG_ANSWER_REVIEW").contains(attemptType)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Loại lượt thi không hợp lệ");
 		}
+		completeExpiredAttempts(userId);
 		String normalizedAttemptType = (attemptType == null || attemptType.isBlank()) ? null : attemptType;
 		String filters = " AND (CAST(? AS uuid) IS NULL OR q.subject_id = ?) AND (CAST(? AS uuid) IS NULL OR a.quiz_id = ?)"
 				+ " AND (CAST(? AS timestamptz) IS NULL OR a.started_at >= ?) AND (CAST(? AS timestamptz) IS NULL OR a.started_at <= ?)"
@@ -268,9 +274,33 @@ public class AttemptEngineService {
 		Instant completedAt = now.isAfter(attempt.deadlineAt()) ? attempt.deadlineAt() : now;
 		int duration = (int) Math.max(0, Duration.between(attempt.startedAt(), completedAt).toSeconds());
 		jdbcTemplate.update("""
+				UPDATE attempt_answers
+				SET is_correct = COALESCE(selected_option = correct_answer_snapshot, false)
+				WHERE attempt_id = ?
+				""", attempt.id());
+		jdbcTemplate.update("""
 				UPDATE attempts SET status = ?, completed_at = ?, score = ?, correct_count = ?, duration_seconds = ?
 				WHERE id = ? AND status = 'IN_PROGRESS'
 				""", terminalStatus, Timestamp.from(completedAt), score, correct, duration, attempt.id());
+	}
+
+	@Transactional
+	public void completeExpiredAttempts(UUID userId) {
+		List<Attempt> expired = jdbcTemplate.query("""
+				SELECT id, quiz_id, status, started_at, deadline_at, completed_at, score, correct_count,
+					total_questions, duration_seconds
+				FROM attempts
+				WHERE user_id = ? AND status = 'IN_PROGRESS' AND deadline_at <= clock_timestamp()
+				ORDER BY deadline_at, id
+				FOR UPDATE
+				""", (rs, row) -> new Attempt(rs.getObject("id", UUID.class), rs.getObject("quiz_id", UUID.class),
+				rs.getString("status"), rs.getTimestamp("started_at").toInstant(), rs.getTimestamp("deadline_at").toInstant(),
+				rs.getTimestamp("completed_at") == null ? null : rs.getTimestamp("completed_at").toInstant(),
+				rs.getBigDecimal("score"), (Integer) rs.getObject("correct_count"), rs.getInt("total_questions"),
+				(Integer) rs.getObject("duration_seconds")), userId);
+		for (Attempt attempt : expired) {
+			grade(attempt, "TIMEOUT", Instant.now());
+		}
 	}
 
 	static BigDecimal calculateScore(int correct, int totalQuestions) {

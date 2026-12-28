@@ -35,15 +35,12 @@ public class AiRateLimitService {
 
 	/**
 	 * Kiểm tra giới hạn và đặt chỗ một lượt sinh đề (tăng daily count).
-	 * Phải gọi {@link #commitSuccess(UUID)} sau khi sinh đề thành công để ghi
-	 * nhận thời điểm hoàn thành, dùng cho cooldown của lần tiếp theo.
-	 * Nếu sinh đề thất bại thì KHÔNG gọi commitSuccess — daily count đã tăng
-	 * nhưng cooldown sẽ không bị kích hoạt, cho phép thử lại ngay.
+	 * Đặt chỗ lượt gọi và bắt đầu cooldown tại thời điểm tiếp nhận yêu cầu.
 	 */
 	@Transactional
-	public void checkAndReserve(UUID userId) {
+	public LocalDate checkAndReserve(UUID userId) {
 		Instant now = clock.instant();
-		LocalDate today = LocalDate.now(clock.withZone(BUSINESS_ZONE));
+		LocalDate today = LocalDate.ofInstant(now, BUSINESS_ZONE);
 		jdbcTemplate.update(
 				"INSERT INTO ai_rate_limits(user_id, window_date, request_count) VALUES (?, ?, 0) ON CONFLICT (user_id) DO NOTHING",
 				userId, Date.valueOf(today));
@@ -62,21 +59,18 @@ public class AiRateLimitService {
 		if (retryAt != null) {
 			throw new GeminiException(HttpStatus.TOO_MANY_REQUESTS, "Đã đạt giới hạn sinh đề, vui lòng thử lại sau", retryAt);
 		}
-		// Chỉ tăng daily count; last_request_at cập nhật sau khi thành công.
 		jdbcTemplate.update(
-				"UPDATE ai_rate_limits SET window_date = ?, request_count = ? WHERE user_id = ?",
-				Date.valueOf(today), count + 1, userId);
+				"UPDATE ai_rate_limits SET window_date = ?, request_count = ?, last_request_at = ? WHERE user_id = ?",
+				Date.valueOf(today), count + 1, Timestamp.from(now), userId);
+		return today;
 	}
 
-	/**
-	 * Ghi nhận thời điểm sinh đề thành công. Phải gọi sau
-	 * {@link #checkAndReserve(UUID)} khi và chỉ khi sinh đề hoàn tất không lỗi.
-	 */
 	@Transactional
-	public void commitSuccess(UUID userId) {
+	public void releaseOnFailure(UUID userId, LocalDate reservationDate) {
 		jdbcTemplate.update(
-				"UPDATE ai_rate_limits SET last_request_at = ? WHERE user_id = ?",
-				Timestamp.from(clock.instant()), userId);
+				"UPDATE ai_rate_limits SET request_count = GREATEST(request_count - 1, 0) "
+						+ "WHERE user_id = ? AND window_date = ? AND request_count > 0",
+				userId, Date.valueOf(reservationDate));
 	}
 
 	private record RateState(LocalDate windowDate, int count, Timestamp lastRequestAt) {}

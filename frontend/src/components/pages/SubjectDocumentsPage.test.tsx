@@ -78,6 +78,7 @@ describe("SubjectDocumentsPage", () => {
     render(<SubjectDocumentsPage subjectId="subject-1" />);
     await screen.findByText("Chưa có tài liệu");
     const file = new File(["%PDF-1.7"], "cells.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 });
 
     fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), { target: { files: [file] } });
 
@@ -87,7 +88,7 @@ describe("SubjectDocumentsPage", () => {
   });
 
   it.each([
-    [413, "FILE_TOO_LARGE", "Tệp vượt quá 50 MB. Hãy chọn tệp nhỏ hơn."],
+    [413, "FILE_TOO_LARGE", "Tệp vượt quá 10 MB. Hãy chọn tệp nhỏ hơn."],
     [415, "UNSUPPORTED_FILE_TYPE", "Tệp không đúng định dạng. Chỉ chấp nhận PDF hoặc TXT hợp lệ."],
     [422, "NO_EXTRACTABLE_TEXT", "PDF không có lớp văn bản để trích xuất."],
   ])("shows a clear upload error for HTTP %s", async (status, code, message) => {
@@ -99,6 +100,30 @@ describe("SubjectDocumentsPage", () => {
     fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), { target: { files: [file] } });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("rejects unsupported extensions and files larger than 10 MB before uploading", async () => {
+    render(<SubjectDocumentsPage subjectId="subject-1" />);
+    await screen.findByText("Chưa có tài liệu");
+
+    const docxFile = new File(["docx"], "notes.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+      target: { files: [docxFile] },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Chỉ chấp nhận tệp PDF hoặc TXT hợp lệ.",
+    );
+    expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
+
+    const oversizedFile = new File(["%PDF-1.7"], "large.pdf", { type: "application/pdf" });
+    Object.defineProperty(oversizedFile, "size", { value: 11 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+      target: { files: [oversizedFile] },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/vượt quá giới hạn 10 MB/);
+    expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
   });
 
   it("opens extracted content and confirms document deletion", async () => {

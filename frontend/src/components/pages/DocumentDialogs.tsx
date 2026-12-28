@@ -96,7 +96,7 @@ export function DocumentUploadDialog({
         <DialogHeader>
           <DialogTitle>Tải tài liệu học tập</DialogTitle>
           <DialogDescription>
-            Hỗ trợ PDF (có lớp chữ), DOCX và TXT UTF-8 tối đa 50 MB. Không cần chọn môn học nếu muốn AI tự phân loại.
+            Hỗ trợ PDF (có lớp chữ) hoặc TXT UTF-8 tối đa 10 MB. Không cần chọn môn học nếu muốn AI tự phân loại.
           </DialogDescription>
         </DialogHeader>
 
@@ -153,12 +153,12 @@ export function DocumentUploadDialog({
         ) : (
           <form onSubmit={onSubmitUpload} className="space-y-4">
             <div>
-              <p className="text-sm font-medium text-ink">1. Chọn hoặc kéo thả tệp PDF, DOCX, TXT</p>
+              <p className="text-sm font-medium text-ink">1. Chọn hoặc kéo thả tệp PDF hoặc TXT</p>
               <input
                 ref={fileInput}
                 type="file"
-                accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-                aria-label="Chọn tệp PDF, DOCX hoặc TXT"
+                accept=".pdf,.txt,application/pdf,text/plain"
+                aria-label="Chọn tệp PDF hoặc TXT"
                 className="sr-only"
                 onChange={handleFileChange}
               />
@@ -191,7 +191,7 @@ export function DocumentUploadDialog({
                     <span className="text-sm font-medium text-ink">
                       {dragging ? "Thả tệp vào đây…" : "Kéo thả tệp vào đây hoặc nhấn để chọn"}
                     </span>
-                    <span className="text-xs text-muted-foreground">PDF, DOCX hoặc TXT, tối đa 50 MB</span>
+                    <span className="text-xs text-muted-foreground">PDF hoặc TXT, tối đa 10 MB</span>
                   </>
                 )}
               </button>

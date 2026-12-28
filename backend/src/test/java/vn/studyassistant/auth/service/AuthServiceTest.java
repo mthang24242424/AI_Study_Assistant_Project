@@ -20,6 +20,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import vn.studyassistant.auth.dto.RegisterRequest;
+import vn.studyassistant.auth.dto.UpdateProfileRequest;
 import vn.studyassistant.auth.entity.User;
 import vn.studyassistant.auth.repository.UserRepository;
 
@@ -93,5 +94,18 @@ class AuthServiceTest {
 
 		assertEquals("Email hoặc mật khẩu không đúng", exception.getMessage());
 		verify(jwtService, never()).createAccessToken(any(UUID.class), any(String.class));
+	}
+
+	@Test
+	void profileUpdateFlushesChangesBeforeReturning() {
+		UUID userId = UUID.randomUUID();
+		User user = new User("student@example.com", "$2a$12$hash", "Old Name");
+		when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+		when(userRepository.saveAndFlush(user)).thenReturn(user);
+
+		var response = authService.updateFullName(userId, new UpdateProfileRequest("  New Name  "));
+
+		assertEquals("New Name", response.fullName());
+		verify(userRepository).saveAndFlush(user);
 	}
 }

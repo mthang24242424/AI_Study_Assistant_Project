@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   CalendarDays,
@@ -30,9 +31,8 @@ import {
 import {
   formatDocumentUploadError,
   formatFileSize,
-  validateDocumentFileSize,
+  validateDocumentFile,
 } from "@/lib/document-helpers";
-import { extractDocxText } from "@/lib/docx-extractor";
 import { detectSubjectFromFile, type SubjectDetectionResult } from "@/lib/subject-detect";
 import { createSubject, deleteSubject, fetchSubjects } from "@/lib/subject-api";
 import type { Subject } from "@/types/subject";
@@ -149,11 +149,10 @@ export function DocumentsPage() {
     setSelectedFile(file);
     setDetectedSubject(null);
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".docx")) {
-      const sizeError = validateDocumentFileSize(file);
-      if (sizeError) {
-        setUploadError(sizeError);
-      }
+    const fileError = validateDocumentFile(file);
+    if (fileError) {
+      setUploadError(fileError);
+      return;
     }
     setDetectingSubject(true);
     try {
@@ -166,9 +165,7 @@ export function DocumentsPage() {
       }
       setNewSubjectName(detection.suggested_subject_name);
     } catch (cause) {
-      if (cause instanceof Error && file.name.toLowerCase().endsWith(".docx")) {
-        setUploadError(cause.message);
-      }
+      setUploadError(cause instanceof Error ? cause.message : "Không thể nhận diện tài liệu.");
     } finally {
       setDetectingSubject(false);
     }
@@ -196,32 +193,18 @@ export function DocumentsPage() {
   async function handleUploadSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedFile) {
-      setUploadError("Vui lòng chọn tệp PDF, DOCX hoặc TXT để tải lên.");
+      setUploadError("Vui lòng chọn tệp PDF hoặc TXT để tải lên.");
       return;
     }
-    const lowerName = selectedFile.name.toLowerCase();
-    if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".docx") && !lowerName.endsWith(".txt")) {
-      setUploadError("Chỉ hỗ trợ tệp PDF, DOCX hoặc TXT.");
+    const fileError = validateDocumentFile(selectedFile);
+    if (fileError) {
+      setUploadError(fileError);
       return;
-    }
-    if (!lowerName.endsWith(".docx")) {
-      const sizeError = validateDocumentFileSize(selectedFile);
-      if (sizeError) {
-        setUploadError(sizeError);
-        return;
-      }
     }
     setUploadError("");
     setUploading(true);
     let autoCreatedSubjectId: string | null = null;
     try {
-      let fileToUpload: File = selectedFile;
-      if (lowerName.endsWith(".docx")) {
-        const docxText = await extractDocxText(selectedFile);
-        const txtName = `${selectedFile.name.replace(/\.docx$/i, "").trim() || "tai-lieu"}.txt`;
-        fileToUpload = new File([docxText], txtName, { type: "text/plain" });
-      }
-
       let targetSubjectId = uploadSubjectId;
       let subjectName = subjects.find((item) => item.id === targetSubjectId)?.name ?? "";
 
@@ -244,7 +227,7 @@ export function DocumentsPage() {
         }
       }
 
-      const uploaded = await uploadSubjectDocument(targetSubjectId, fileToUpload);
+      const uploaded = await uploadSubjectDocument(targetSubjectId, selectedFile);
       setLastUploaded({ ...uploaded, subject_name: subjectName || "Môn học" });
       setUploadOpen(false);
       setSelectedFile(null);
@@ -253,11 +236,13 @@ export function DocumentsPage() {
       if (autoCreatedSubjectId) {
         await deleteSubject(autoCreatedSubjectId).catch(() => {});
       }
-      if (cause instanceof Error && !(cause as { isAxiosError?: unknown }).isAxiosError) {
-        setUploadError(cause.message);
-      } else {
-        setUploadError(formatDocumentUploadError(cause));
-      }
+      setUploadError(
+        isAxiosError(cause)
+          ? formatDocumentUploadError(cause)
+          : cause instanceof Error
+            ? cause.message
+            : "Không thể tải tài liệu lên.",
+      );
     } finally {
       setUploading(false);
     }
@@ -400,7 +385,7 @@ export function DocumentsPage() {
             <FileText className="mx-auto size-9 text-muted-foreground" />
             <h2 className="mt-3 font-semibold text-ink">Chưa có tài liệu nào</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Tải lên tệp PDF hoặc TXT (tối đa 50 MB). AI sẽ tự nhận diện và tạo môn học phù hợp nếu bạn chưa có.
+              Tải lên tệp PDF hoặc TXT (tối đa 10 MB). AI sẽ tự nhận diện và tạo môn học phù hợp nếu bạn chưa có.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button onClick={openUploadDialog}>
@@ -421,7 +406,7 @@ export function DocumentsPage() {
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {documents.length === 0
-                ? "Tải lên tệp PDF, DOCX hoặc TXT (tối đa 50 MB) để trích xuất nội dung và tạo đề thi AI."
+                ? "Tải lên tệp PDF hoặc TXT (tối đa 10 MB) để trích xuất nội dung và tạo đề thi AI."
                 : "Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc môn học."}
             </p>
             {documents.length === 0 && (

@@ -130,7 +130,7 @@ npm run build
 | Review snapshot (ôn tập câu sai) | ✅ Tạo lượt WRONG_ANSWER_REVIEW từ câu sai của snapshot nguồn, answer snapshot mới độc lập với Question gốc; frontend kết quả có nút bắt đầu ôn và điều hướng làm bài |
 | Analytics | ✅ API overview/progress/thống kê theo môn và câu thường sai; dashboard có KPI, biểu đồ lọc môn/loại lượt, bảng theo môn và top câu sai |
 | PDF export (Apache PDFBox, font tiếng Việt) | ✅ Xuất đề trắng/đề kèm đáp án, nhúng Noto Sans, ngắt dòng và phân trang; endpoint kiểm tra quyền sở hữu |
-| Frontend pages (routes) | 🔧 Có file route cho tất cả màn hình |
-| Kết nối Frontend ↔ Backend thực tế | ⏳ Chưa rõ mức độ |
+| Frontend pages (routes) | ✅ Đã dọn sạch mock data/trang mẫu cũ, Việt hóa 100%, sửa sạch lỗi `tsc` và `oxlint` |
+| Kết nối Frontend ↔ Backend thực tế | ✅ Đã nối đầy đủ API thật cho toàn bộ luồng Auth, Subject, Document (PDF/TXT 10 MB), AI Generation, Quiz (kèm Sao chép đề & Trộn câu hỏi), Exam/Timeout, Review câu sai, Analytics và PDF Export |
 
 > Cập nhật bảng này khi hoàn thành từng module.

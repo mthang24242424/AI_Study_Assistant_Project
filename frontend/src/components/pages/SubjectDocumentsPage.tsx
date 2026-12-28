@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { ArrowLeft, ArrowRight, Eye, FileText, GraduationCap, LoaderCircle, Sparkles, Trash2, Upload } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
@@ -9,9 +10,8 @@ import { deleteDocument, fetchDocumentContent, fetchSubjectDocuments, uploadSubj
 import {
   formatDocumentUploadError,
   formatFileSize,
-  validateDocumentFileSize,
+  validateDocumentFile,
 } from "@/lib/document-helpers";
-import { extractDocxText } from "@/lib/docx-extractor";
 import { extractApiError } from "@/lib/api-client";
 import { fetchSubjectQuizzes } from "@/lib/quiz-api";
 import { fetchSubject } from "@/lib/subject-api";
@@ -68,31 +68,24 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
   }, [load]);
 
   async function upload(file: File) {
-    const lowerName = file.name.toLowerCase();
-    if (!lowerName.endsWith(".docx")) {
-      const sizeError = validateDocumentFileSize(file);
-      if (sizeError) {
-        setUploadError(sizeError);
-        return;
-      }
+    const fileError = validateDocumentFile(file);
+    if (fileError) {
+      setUploadError(fileError);
+      return;
     }
     setUploadError("");
     setUploading(true);
     try {
-      let fileToUpload = file;
-      if (lowerName.endsWith(".docx")) {
-        const docxText = await extractDocxText(file);
-        const txtName = `${file.name.replace(/\.docx$/i, "").trim() || "tai-lieu"}.txt`;
-        fileToUpload = new File([docxText], txtName, { type: "text/plain" });
-      }
-      await uploadSubjectDocument(subjectId, fileToUpload);
+      await uploadSubjectDocument(subjectId, file);
       await load();
     } catch (cause) {
-      if (cause instanceof Error && !(cause as { isAxiosError?: unknown }).isAxiosError) {
-        setUploadError(cause.message);
-      } else {
-        setUploadError(formatDocumentUploadError(cause));
-      }
+      setUploadError(
+        isAxiosError(cause)
+          ? formatDocumentUploadError(cause)
+          : cause instanceof Error
+            ? cause.message
+            : "Không thể tải tài liệu lên.",
+      );
     } finally {
       setUploading(false);
     }
@@ -159,7 +152,7 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
           <input
             ref={fileInput}
             type="file"
-            accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+            accept=".pdf,.txt,application/pdf,text/plain"
             className="sr-only"
             aria-label="Chọn tệp PDF hoặc TXT"
             onChange={onFileSelected}
@@ -197,7 +190,7 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
             >
               <div className="mb-5">
                 <h2 className="font-semibold text-ink">Tài liệu môn học</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Hỗ trợ PDF, DOCX, TXT (tối đa 50 MB). Bạn có thể kéo thả tệp trực tiếp vào khu vực này.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Hỗ trợ PDF hoặc TXT (tối đa 10 MB). Bạn có thể kéo thả tệp trực tiếp vào khu vực này.</p>
               </div>
             {uploadError && <p role="alert" className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{uploadError}</p>}
             {loading ? (

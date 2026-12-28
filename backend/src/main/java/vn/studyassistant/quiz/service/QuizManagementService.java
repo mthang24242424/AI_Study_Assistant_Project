@@ -30,7 +30,7 @@ public class QuizManagementService {
 			LEFT JOIN (
 				SELECT quiz_id,
 					COUNT(*) FILTER (WHERE attempt_type = 'NORMAL' AND status IN ('COMPLETED', 'TIMEOUT')) AS attempt_count,
-					AVG(score) FILTER (WHERE attempt_type = 'NORMAL' AND status IN ('COMPLETED', 'TIMEOUT')) AS average_score
+					ROUND(AVG(score) FILTER (WHERE attempt_type = 'NORMAL' AND status IN ('COMPLETED', 'TIMEOUT')), 2) AS average_score
 				FROM attempts
 				GROUP BY quiz_id
 			) stats ON stats.quiz_id = q.id

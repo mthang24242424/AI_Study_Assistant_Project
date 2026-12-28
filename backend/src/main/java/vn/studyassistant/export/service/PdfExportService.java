@@ -136,18 +136,66 @@ public class PdfExportService {
 
 		private List<String> wrap(String text, float size) throws IOException {
 			List<String> lines = new ArrayList<>();
-			StringBuilder line = new StringBuilder();
-			for (String word : text.split("\\s+")) {
-				String candidate = line.isEmpty() ? word : line + " " + word;
-				if (!line.isEmpty() && font.getStringWidth(candidate) * size / 1000f > PDRectangle.A4.getWidth() - 2 * MARGIN) {
-					lines.add(line.toString());
-					line.setLength(0);
-					line.append(word);
-				} else if (line.isEmpty()) line.append(word);
-				else line.append(' ').append(word);
+			String supportedText = replaceUnsupportedGlyphs(text);
+			String[] paragraphs = supportedText.split("\\R", -1);
+			for (String paragraph : paragraphs) {
+				StringBuilder line = new StringBuilder();
+				for (String word : paragraph.split("\\s+")) {
+					if (word.isEmpty()) continue;
+					appendWord(word, line, lines, size);
+				}
+				if (!line.isEmpty()) lines.add(line.toString());
 			}
-			if (!line.isEmpty()) lines.add(line.toString());
 			return lines;
+		}
+
+		private void appendWord(String word, StringBuilder line, List<String> lines, float size) throws IOException {
+			float maxWidth = PDRectangle.A4.getWidth() - 2 * MARGIN;
+			if (!line.isEmpty()) {
+				String candidate = line + " " + word;
+				if (font.getStringWidth(candidate) * size / 1000f <= maxWidth) {
+					line.append(' ').append(word);
+					return;
+				}
+				lines.add(line.toString());
+				line.setLength(0);
+			}
+
+			int offset = 0;
+			while (offset < word.length()) {
+				int end = offset;
+				float width = 0;
+				while (end < word.length()) {
+					int codePoint = word.codePointAt(end);
+					String glyph = new String(Character.toChars(codePoint));
+					float glyphWidth = font.getStringWidth(glyph) * size / 1000f;
+					if (end > offset && width + glyphWidth > maxWidth) break;
+					width += glyphWidth;
+					end += Character.charCount(codePoint);
+				}
+				if (end == word.length()) {
+					line.append(word, offset, end);
+					return;
+				}
+				lines.add(word.substring(offset, end));
+				offset = end;
+			}
+		}
+
+		private String replaceUnsupportedGlyphs(String text) throws IOException {
+			StringBuilder result = new StringBuilder();
+			for (int offset = 0; offset < text.length();) {
+				int codePoint = text.codePointAt(offset);
+				offset += Character.charCount(codePoint);
+				if (codePoint == '\n' || codePoint == '\r') {
+					result.appendCodePoint(codePoint);
+				} else if (Character.isISOControl(codePoint)) {
+					result.append(' ');
+				} else {
+					result.appendCodePoint(font.hasGlyph(codePoint) ? codePoint : '?');
+				}
+			}
+			return result.toString();
 		}
 
 		private void ensure(float height) throws IOException {

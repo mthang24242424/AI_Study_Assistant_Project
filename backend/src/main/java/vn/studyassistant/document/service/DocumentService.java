@@ -8,6 +8,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
@@ -27,16 +29,19 @@ public class DocumentService {
 	private final SubjectRepository subjectRepository;
 	private final DocumentExtractionService extractionService;
 	private final FileStorageService fileStorageService;
+	private final TransactionTemplate transactionTemplate;
 
 	public DocumentService(
 			StudyDocumentRepository documentRepository,
 			SubjectRepository subjectRepository,
 			DocumentExtractionService extractionService,
-			FileStorageService fileStorageService) {
+			FileStorageService fileStorageService,
+			PlatformTransactionManager transactionManager) {
 		this.documentRepository = documentRepository;
 		this.subjectRepository = subjectRepository;
 		this.extractionService = extractionService;
 		this.fileStorageService = fileStorageService;
+		this.transactionTemplate = new TransactionTemplate(transactionManager);
 	}
 
 	@Transactional(readOnly = true)
@@ -47,24 +52,26 @@ public class DocumentService {
 				.toList();
 	}
 
-	@Transactional
 	public DocumentResponse upload(UUID userId, UUID subjectId, MultipartFile file, String requestedTitle) {
-		findOwnedActiveSubject(userId, subjectId);
+		transactionTemplate.executeWithoutResult(status -> findOwnedActiveSubject(userId, subjectId));
 		DocumentExtractionService.ExtractedDocument extracted = extractionService.validateAndExtract(file);
 		String title = normalizeTitle(requestedTitle, extracted.originalFileName());
 		String internalName = fileStorageService.store(extracted.bytes(), extracted.fileType().toLowerCase());
 
-		StudyDocument document = new StudyDocument(
-				subjectId,
-				userId,
-				title,
-				extracted.originalFileName(),
-				extracted.fileType(),
-				internalName,
-				extracted.fileSize(),
-				extracted.text());
 		try {
-			return toResponse(documentRepository.saveAndFlush(document));
+			return transactionTemplate.execute(status -> {
+				findOwnedActiveSubject(userId, subjectId);
+				StudyDocument document = new StudyDocument(
+						subjectId,
+						userId,
+						title,
+						extracted.originalFileName(),
+						extracted.fileType(),
+						internalName,
+						extracted.fileSize(),
+						extracted.text());
+				return toResponse(documentRepository.saveAndFlush(document));
+			});
 		} catch (RuntimeException exception) {
 			try {
 				fileStorageService.delete(internalName);

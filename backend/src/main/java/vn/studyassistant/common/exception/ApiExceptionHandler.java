@@ -18,8 +18,10 @@ import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -33,6 +35,7 @@ import vn.studyassistant.document.service.DocumentUploadException;
 import vn.studyassistant.aigeneration.service.GeminiException;
 import vn.studyassistant.aigeneration.service.InvalidSourceLengthException;
 import vn.studyassistant.aigeneration.service.InvalidAIResponseException;
+import vn.studyassistant.aigeneration.service.AIResponseValidationException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -65,6 +68,16 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(HttpMessageNotReadableException.class)
 	ResponseEntity<ApiErrorResponse> handleUnreadableMessage(HttpMessageNotReadableException exception) {
 		return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_BODY", "Nội dung request không hợp lệ");
+	}
+
+	@ExceptionHandler(AIResponseValidationException.class)
+	ResponseEntity<ApiErrorResponse> handleAIResponseValidation(AIResponseValidationException exception) {
+		return error(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", exception.getMessage());
+	}
+
+	@ExceptionHandler({ MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class })
+	ResponseEntity<ApiErrorResponse> handleBadRequest(Exception exception) {
+		return error(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Tham số yêu cầu không hợp lệ hoặc bị thiếu");
 	}
 
 	@ExceptionHandler(DataIntegrityViolationException.class)

@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QuizDetailPage } from "@/components/pages/QuizDetailPage";
+import type { QuizDetail } from "@/types/quiz";
+
+const api = vi.hoisted(() => ({
+  fetchQuiz: vi.fn(),
+  updateQuiz: vi.fn(),
+  deleteQuiz: vi.fn(),
+  duplicateQuiz: vi.fn(),
+  updateQuestion: vi.fn(),
+  deleteQuestion: vi.fn(),
+  downloadQuizPdf: vi.fn(),
+  startAttempt: vi.fn(),
+  navigate: vi.fn(),
+}));
+
+vi.mock("@/lib/quiz-api", () => ({
+  fetchQuiz: api.fetchQuiz,
+  updateQuiz: api.updateQuiz,
+  deleteQuiz: api.deleteQuiz,
+  duplicateQuiz: api.duplicateQuiz,
+  updateQuestion: api.updateQuestion,
+  deleteQuestion: api.deleteQuestion,
+  downloadQuizPdf: api.downloadQuizPdf,
+}));
+
+vi.mock("@/lib/attempt-api", () => ({
+  startAttempt: api.startAttempt,
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, ...props }: { to: string; children: ReactNode }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => api.navigate,
+}));
+
+vi.mock("@/components/layout/PageLayout", () => ({
+  PageLayout: ({
+    title,
+    description,
+    action,
+    children,
+  }: {
+    title: string;
+    description: string;
+    action: ReactNode;
+    children: ReactNode;
+  }) => (
+    <main>
+      <header>
+        <h1>{title}</h1>
+        <p>{description}</p>
+        {action}
+      </header>
+      {children}
+    </main>
+  ),
+  PageTitle: ({ children, detail }: { children: ReactNode; detail?: ReactNode }) => (
+    <div>
+      <h2>{children}</h2>
+      {detail}
+    </div>
+  ),
+  SectionCard: ({ children, className }: { children: ReactNode; className?: string }) => (
+    <section className={className}>{children}</section>
+  ),
+  StatCard: ({ label, value }: { label: string; value: string }) => (
+    <div>
+      {label}: {value}
+    </div>
+  ),
+}));
+
+const sampleQuiz: QuizDetail = {
+  id: "quiz-1",
+  subjectId: "subject-1",
+  subjectName: "Cơ sở dữ liệu",
+  title: "Ôn tập chuẩn hóa CSDL",
+  difficulty: "MEDIUM",
+  questionCount: 1,
+  createdAt: "2026-12-10T08:00:00Z",
+  updatedAt: "2026-12-10T08:00:00Z",
+  attemptCount: 2,
+  averageScore: 8.5,
+  questions: [
+    {
+      id: "question-1",
+      question_text: "Dạng chuẩn 3NF loại bỏ phụ thuộc nào?",
+      options: {
+        A: "Phụ thuộc bắc cầu",
+        B: "Phụ thuộc hàm đầy đủ",
+        C: "Khóa chính",
+        D: "Khóa ngoại",
+      },
+      correct_answer: "A",
+      explanation: "3NF yêu cầu mọi thuộc tính không khóa không phụ thuộc bắc cầu vào khóa chính.",
+      source_reference: "Chương 4 - Chuẩn hóa",
+      order_index: 1,
+    },
+  ],
+};
+
+describe("QuizDetailPage", () => {
+  beforeEach(() => {
+    api.fetchQuiz.mockResolvedValue(sampleQuiz);
+    api.startAttempt.mockResolvedValue({ attempt_id: "attempt-99" });
+    api.duplicateQuiz.mockResolvedValue({
+      ...sampleQuiz,
+      id: "quiz-copy-1",
+      title: "Ôn tập chuẩn hóa CSDL (Bản sao)",
+    });
+    api.navigate.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("renders quiz details and questions", async () => {
+    render(<QuizDetailPage quizId="quiz-1" />);
+
+    expect(await screen.findByRole("heading", { name: "Ôn tập chuẩn hóa CSDL" })).toBeInTheDocument();
+    expect(screen.getByText("Dạng chuẩn 3NF loại bỏ phụ thuộc nào?")).toBeInTheDocument();
+    expect(screen.getByText("Phụ thuộc bắc cầu")).toBeInTheDocument();
+    expect(
+      screen.getByText("3NF yêu cầu mọi thuộc tính không khóa không phụ thuộc bắc cầu vào khóa chính."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Chương 4 - Chuẩn hóa")).toBeInTheDocument();
+  });
+
+  it("toggles shuffle questions and calls startAttempt with shuffleQuestions=true", async () => {
+    render(<QuizDetailPage quizId="quiz-1" />);
+
+    const shuffleCheckbox = await screen.findByRole("checkbox", { name: /Trộn thứ tự câu hỏi/ });
+    expect(shuffleCheckbox).not.toBeChecked();
+    fireEvent.click(shuffleCheckbox);
+    expect(shuffleCheckbox).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /Làm bài/ }));
+
+    await waitFor(() => expect(api.startAttempt).toHaveBeenCalledWith("quiz-1", true));
+    await waitFor(() =>
+      expect(api.navigate).toHaveBeenCalledWith({
+        to: "/exam/$attemptId",
+        params: { attemptId: "attempt-99" },
+      }),
+    );
+  });
+
+  it("duplicates the quiz and navigates to the newly duplicated quiz", async () => {
+    render(<QuizDetailPage quizId="quiz-1" />);
+
+    const duplicateButton = await screen.findByRole("button", { name: /Sao chép đề/ });
+    fireEvent.click(duplicateButton);
+
+    await waitFor(() => expect(api.duplicateQuiz).toHaveBeenCalledWith("quiz-1"));
+    await waitFor(() =>
+      expect(api.navigate).toHaveBeenCalledWith({
+        to: "/quizzes/$id",
+        params: { id: "quiz-copy-1" },
+      }),
+    );
+  });
+});

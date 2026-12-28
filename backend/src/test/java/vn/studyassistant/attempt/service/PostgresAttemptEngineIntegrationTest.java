@@ -117,6 +117,50 @@ class PostgresAttemptEngineIntegrationTest {
 	}
 
 	@Test
+	void resultAutoGradesOverdueAttemptAndPersistsAnswerCorrectness() {
+		var started = attemptService.start(userId, quizId, new StartAttemptRequest(false));
+		attemptService.saveAnswers(userId, started.attemptId(), new SaveAnswersRequest(List.of(
+				new AnswerSelection(firstQuestionId, null, "A"),
+				new AnswerSelection(secondQuestionId, null, "B"))));
+		jdbcTemplate.update("UPDATE attempts SET deadline_at = started_at WHERE id = ?", started.attemptId());
+
+		var result = attemptService.result(userId, started.attemptId());
+
+		assertThat(result.status()).isEqualTo("TIMEOUT");
+		assertThat(result.correctCount()).isEqualTo(1);
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT is_correct FROM attempt_answers WHERE attempt_id = ? AND question_id = ?",
+				Boolean.class, started.attemptId(), firstQuestionId)).isTrue();
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT is_correct FROM attempt_answers WHERE attempt_id = ? AND question_id = ?",
+				Boolean.class, started.attemptId(), secondQuestionId)).isFalse();
+	}
+
+	@Test
+	void historyAutoGradesExpiredAttemptsAndReviewAnswersUseTheirSnapshots() {
+		var source = attemptService.start(userId, quizId, new StartAttemptRequest(false));
+		attemptService.saveAnswers(userId, source.attemptId(), new SaveAnswersRequest(List.of(
+				new AnswerSelection(firstQuestionId, null, "B"),
+				new AnswerSelection(secondQuestionId, null, "C"))));
+		attemptService.submit(userId, source.attemptId());
+		var review = attemptService.reviewWrongAnswers(userId, source.attemptId());
+		var reviewAnswerId = review.questions().getFirst().attemptAnswerId();
+		attemptService.saveAnswers(userId, review.attemptId(), new SaveAnswersRequest(List.of(
+				new AnswerSelection(null, reviewAnswerId, "A"))));
+		attemptService.submit(userId, review.attemptId());
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT is_correct FROM attempt_answers WHERE id = ?", Boolean.class, reviewAnswerId)).isTrue();
+
+		var overdue = attemptService.start(userId, quizId, new StartAttemptRequest(false));
+		jdbcTemplate.update("UPDATE attempts SET deadline_at = started_at WHERE id = ?", overdue.attemptId());
+
+		var history = attemptService.history(userId, 0, 20, null, null, null, null, null);
+
+		assertThat(history.content()).filteredOn(item -> item.attemptId().equals(overdue.attemptId())).singleElement()
+				.satisfies(item -> assertThat(item.status()).isEqualTo("TIMEOUT"));
+	}
+
+	@Test
 	void scoresPartialCorrectAnswersOnTenPointScale() {
 		var started = attemptService.start(userId, quizId, new StartAttemptRequest(false));
 		attemptService.saveAnswers(userId, started.attemptId(), new SaveAnswersRequest(List.of(

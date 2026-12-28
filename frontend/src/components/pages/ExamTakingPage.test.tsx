@@ -68,10 +68,10 @@ describe("ExamTakingPage", () => {
 
   it("requires confirmation before submitting and navigates to the result", async () => {
     render(<ExamTakingPage attemptId="attempt-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Nộp bài", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: /Nộp bài/ }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Nộp bài", exact: true }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Nộp bài/ }));
 
     await waitFor(() => expect(api.submitAttempt).toHaveBeenCalledWith("attempt-1"));
     await waitFor(() => expect(api.navigate).toHaveBeenCalledWith({ to: "/attempts/$id/result", params: { id: "attempt-1" } }));

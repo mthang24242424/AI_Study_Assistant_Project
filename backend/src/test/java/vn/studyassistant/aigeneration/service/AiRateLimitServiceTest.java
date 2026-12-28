@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 
 import java.sql.Date;
 import java.sql.ResultSet;
@@ -38,6 +40,30 @@ class AiRateLimitServiceTest {
 			assertThat(error.getRetryAt()).isEqualTo(NOW.plusSeconds(20));
 		});
 		verify(jdbc, never()).update(org.mockito.ArgumentMatchers.startsWith("UPDATE ai_rate_limits"), any(Object[].class));
+	}
+
+	@Test
+	void reservesDailySlotAndStartsCooldownAtRequestAcceptance() throws Exception {
+		UUID userId = UUID.randomUUID();
+		JdbcTemplate jdbc = mock(JdbcTemplate.class);
+		LocalDate today = LocalDate.ofInstant(NOW, BUSINESS_ZONE);
+		stubState(jdbc, today, 0, null);
+		AiRateLimitService service = new AiRateLimitService(jdbc, Clock.fixed(NOW, ZoneId.of("UTC")));
+
+		assertThat(service.checkAndReserve(userId)).isEqualTo(today);
+		verify(jdbc).update(contains("last_request_at"), any(Object[].class));
+	}
+
+	@Test
+	void releasesFailedReservationOnlyFromItsOriginalDailyWindow() {
+		UUID userId = UUID.randomUUID();
+		JdbcTemplate jdbc = mock(JdbcTemplate.class);
+		LocalDate reservationDate = LocalDate.of(2026, 12, 15);
+		AiRateLimitService service = new AiRateLimitService(jdbc, Clock.fixed(NOW, ZoneId.of("UTC")));
+
+		service.releaseOnFailure(userId, reservationDate);
+
+		verify(jdbc).update(contains("window_date = ?"), eq(userId), eq(Date.valueOf(reservationDate)));
 	}
 
 	@Test

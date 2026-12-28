@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
@@ -14,8 +15,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import vn.studyassistant.aigeneration.service.AIResponseValidationException;
 
 class ApiExceptionHandlerTest {
 
@@ -50,6 +55,32 @@ class ApiExceptionHandlerTest {
 		assertEquals("DATA_CONFLICT", response.getBody().code());
 		assertEquals("Dữ liệu bị xung đột", response.getBody().message());
 		assertEquals(0, response.getBody().fieldErrors().size());
+	}
+
+	@Test
+	void invalidEditedAiQuestionUsesValidationErrorResponse() {
+		var response = handler.handleAIResponseValidation(
+				new AIResponseValidationException("Câu hỏi phải có đủ bốn phương án"));
+
+		assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+		assertNotNull(response.getBody());
+		assertEquals("VALIDATION_ERROR", response.getBody().code());
+		assertEquals("Câu hỏi phải có đủ bốn phương án", response.getBody().message());
+	}
+
+	@Test
+	void invalidOrMissingRequestParametersUseBadRequestResponse() throws NoSuchMethodException {
+		MethodParameter parameter = new MethodParameter(
+				ValidationRequest.class.getDeclaredMethod("submit", Object.class), 0);
+
+		var mismatch = handler.handleBadRequest(new MethodArgumentTypeMismatchException(
+				"not-a-uuid", UUID.class, "id", parameter, null));
+		var missing = handler.handleBadRequest(new MissingServletRequestParameterException("page", "int"));
+
+		assertEquals(HttpStatus.BAD_REQUEST, mismatch.getStatusCode());
+		assertEquals("BAD_REQUEST", mismatch.getBody().code());
+		assertEquals(HttpStatus.BAD_REQUEST, missing.getStatusCode());
+		assertEquals("BAD_REQUEST", missing.getBody().code());
 	}
 
 	@Test

@@ -12,7 +12,7 @@ import type { Subject } from "@/types/subject";
 function ScoreTooltip({ active, payload }: { active?: boolean; payload?: { payload: AnalyticsProgressPoint }[] }) {
   const point = active ? payload?.[0]?.payload : undefined;
   if (!point) return null;
-  return <div className="rounded-xl border bg-card p-3 text-xs shadow-lg"><p className="font-semibold text-ink">{point.subject_name}</p><p className="mt-1">{new Date(point.date).toLocaleString("vi-VN")}</p><p className="mt-1">Điểm: <strong>{Number(point.score).toFixed(2)} / 10</strong></p><p>{point.attempt_type === "NORMAL" ? "Lượt thi thường" : "Ôn câu sai"}</p></div>;
+  return <div className="rounded-xl border bg-card p-3 text-xs shadow-lg"><p className="font-semibold text-ink">{point.subject_name}</p><p className="mt-1">{new Date(point.date).toLocaleString("vi-VN")}</p><p className="mt-1">Điểm: <strong>{point.score.toFixed(2)} / 10</strong></p><p>{point.attempt_type === "NORMAL" ? "Lượt thi thường" : "Ôn câu sai"}</p></div>;
 }
 
 export function AnalyticsDashboardPage() {
@@ -52,8 +52,8 @@ export function AnalyticsDashboardPage() {
   }, [subjectId, attemptType]);
   const chartData = progress.map((point) => ({
     ...point,
-    normal_score: point.attempt_type === "NORMAL" ? Number(point.score) : null,
-    review_score: point.attempt_type === "WRONG_ANSWER_REVIEW" ? Number(point.score) : null,
+    normal_score: point.attempt_type === "NORMAL" ? point.score : null,
+    review_score: point.attempt_type === "WRONG_ANSWER_REVIEW" ? point.score : null,
   }));
 
   useEffect(() => { void loadBase(); }, [loadBase]);
@@ -63,11 +63,13 @@ export function AnalyticsDashboardPage() {
     action={<Button asChild variant="outline"><Link to="/attempts">Lịch sử làm bài</Link></Button>}>
     {error && <SectionCard><div className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="size-4" /><p role="alert">{error}</p><Button variant="outline" onClick={() => { void loadBase(); void loadProgress(); }}>Thử lại</Button></div></SectionCard>}
     {loading || !overview ? <SectionCard className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><LoaderCircle className="size-4 animate-spin" /> Đang tải thống kê…</SectionCard> : <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard label="Môn học" value={String(overview.subject_count)} note="Môn học đang hoạt động" icon={BookOpen} tone="info" />
         <StatCard label="Bộ đề" value={String(overview.quiz_count)} note="Bộ đề chưa xóa" icon={ClipboardCheck} />
         <StatCard label="Lượt thi đã chấm" value={String(overview.completed_attempt_count)} note="Gồm các lượt TIMEOUT đã chấm" icon={Activity} tone="success" />
-        <StatCard label="Điểm trung bình" value={overview.average_score == null ? "—" : `${Number(overview.average_score).toFixed(2)} / 10`} note="Mọi lượt đã chấm, gồm ôn câu sai" icon={Target} tone="warning" />
+        <StatCard label="Điểm trung bình" value={overview.average_score == null ? "—" : `${overview.average_score.toFixed(2)} / 10`} note="Mọi lượt đã chấm, gồm ôn câu sai" icon={Target} tone="warning" />
+        <StatCard label="Lượt thi thường" value={String(overview.normal_attempt_count)} note={overview.normal_average_score == null ? "Chưa có điểm" : `Điểm trung bình ${overview.normal_average_score.toFixed(2)} / 10`} icon={Activity} />
+        <StatCard label="Lượt ôn câu sai" value={String(overview.review_attempt_count)} note={overview.review_average_score == null ? "Chưa có điểm" : `Điểm trung bình ${overview.review_average_score.toFixed(2)} / 10`} icon={Target} tone="success" />
       </div>
 
       <SectionCard>
@@ -81,11 +83,11 @@ export function AnalyticsDashboardPage() {
 
       <SectionCard>
         <div className="mb-4 flex items-center justify-between gap-2"><div><h2 className="font-semibold text-ink">Thống kê theo môn</h2><p className="mt-1 text-sm text-muted-foreground">Phân biệt kết quả thi thường và ôn câu sai.</p></div><Link to="/subjects" className="text-sm font-medium text-primary">Danh sách môn</Link></div>
-        {!subjectStats.length ? <p className="py-8 text-center text-sm text-muted-foreground">Bạn chưa có môn học nào.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 pr-3 font-medium">Môn học</th><th className="pb-3 pr-3 font-medium">Tất cả lượt</th><th className="pb-3 pr-3 font-medium">Điểm TB</th><th className="pb-3 pr-3 font-medium">Tỷ lệ đúng</th><th className="pb-3 pr-3 font-medium">Lượt thường</th><th className="pb-3 font-medium">Ôn câu sai</th></tr></thead><tbody>{subjectStats.map((stat) => { const normal = stat.by_attempt_type.find((item) => item.attempt_type === "NORMAL"); const review = stat.by_attempt_type.find((item) => item.attempt_type === "WRONG_ANSWER_REVIEW"); return <tr key={stat.subject_id} className="border-b last:border-0"><td className="py-4 pr-3 font-medium text-ink">{stat.subject_name}</td><td className="py-4 pr-3">{stat.attempt_count}</td><td className="py-4 pr-3">{stat.average_score == null ? "—" : `${Number(stat.average_score).toFixed(2)} / 10`}</td><td className="py-4 pr-3">{stat.correct_rate == null ? "—" : `${Number(stat.correct_rate).toFixed(1)}%`}</td><td className="py-4 pr-3">{normal?.attempt_count ?? 0} <span className="text-xs text-muted-foreground">· {normal?.average_score == null ? "—" : `${Number(normal.average_score).toFixed(2)} điểm`}</span></td><td className="py-4">{review?.attempt_count ?? 0} <span className="text-xs text-muted-foreground">· {review?.average_score == null ? "—" : `${Number(review.average_score).toFixed(2)} điểm`}</span></td></tr>; })}</tbody></table></div>}
+        {!subjectStats.length ? <p className="py-8 text-center text-sm text-muted-foreground">Bạn chưa có môn học nào.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 pr-3 font-medium">Môn học</th><th className="pb-3 pr-3 font-medium">Tất cả lượt</th><th className="pb-3 pr-3 font-medium">Điểm TB</th><th className="pb-3 pr-3 font-medium">Tỷ lệ đúng</th><th className="pb-3 pr-3 font-medium">Lượt thường</th><th className="pb-3 font-medium">Ôn câu sai</th></tr></thead><tbody>{subjectStats.map((stat) => { const normal = stat.by_attempt_type.find((item) => item.attempt_type === "NORMAL"); const review = stat.by_attempt_type.find((item) => item.attempt_type === "WRONG_ANSWER_REVIEW"); return <tr key={stat.subject_id} className="border-b last:border-0"><td className="py-4 pr-3 font-medium text-ink">{stat.subject_name}</td><td className="py-4 pr-3">{stat.attempt_count}</td><td className="py-4 pr-3">{stat.average_score == null ? "—" : `${stat.average_score.toFixed(2)} / 10`}</td><td className="py-4 pr-3">{stat.correct_rate == null ? "—" : `${stat.correct_rate.toFixed(1)}%`}</td><td className="py-4 pr-3">{normal?.attempt_count ?? 0} <span className="text-xs text-muted-foreground">· {normal?.average_score == null ? "—" : `${normal.average_score.toFixed(2)} điểm`}</span></td><td className="py-4">{review?.attempt_count ?? 0} <span className="text-xs text-muted-foreground">· {review?.average_score == null ? "—" : `${review.average_score.toFixed(2)} điểm`}</span></td></tr>; })}</tbody></table></div>}
       </SectionCard>
       <SectionCard>
         <div className="mb-4"><h2 className="font-semibold text-ink">Câu hỏi thường trả lời sai</h2><p className="mt-1 text-sm text-muted-foreground">Tổng hợp từ các lượt thi thường đã chấm; cần có ít nhất một câu trả lời sai.</p></div>
-        {!commonMistakes.length ? <p className="py-8 text-center text-sm text-muted-foreground">Chưa đủ dữ liệu để tổng hợp câu hỏi thường sai.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 pr-3 font-medium">Câu hỏi</th><th className="pb-3 pr-3 font-medium">Chủ đề / nguồn</th><th className="pb-3 pr-3 font-medium">Lần trả lời</th><th className="pb-3 pr-3 font-medium">Trả lời sai</th><th className="pb-3 font-medium">Tỷ lệ sai</th></tr></thead><tbody>{commonMistakes.map((item) => <tr key={item.question_id} className="border-b last:border-0"><td className="max-w-lg py-4 pr-3 font-medium text-ink">{item.question_text}</td><td className="py-4 pr-3 text-muted-foreground">{item.topic}</td><td className="py-4 pr-3">{item.answer_count}</td><td className="py-4 pr-3">{item.wrong_count}</td><td className="py-4">{Number(item.wrong_rate).toFixed(1)}%</td></tr>)}</tbody></table></div>}
+        {!commonMistakes.length ? <p className="py-8 text-center text-sm text-muted-foreground">Chưa đủ dữ liệu để tổng hợp câu hỏi thường sai.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 pr-3 font-medium">Câu hỏi</th><th className="pb-3 pr-3 font-medium">Chủ đề / nguồn</th><th className="pb-3 pr-3 font-medium">Lần trả lời</th><th className="pb-3 pr-3 font-medium">Trả lời sai</th><th className="pb-3 font-medium">Tỷ lệ sai</th></tr></thead><tbody>{commonMistakes.map((item) => <tr key={item.question_id} className="border-b last:border-0"><td className="max-w-lg py-4 pr-3 font-medium text-ink">{item.question_text}</td><td className="py-4 pr-3 text-muted-foreground">{item.topic}</td><td className="py-4 pr-3">{item.answer_count}</td><td className="py-4 pr-3">{item.wrong_count}</td><td className="py-4">{item.wrong_rate.toFixed(1)}%</td></tr>)}</tbody></table></div>}
       </SectionCard>
     </>}
   </PageLayout>;

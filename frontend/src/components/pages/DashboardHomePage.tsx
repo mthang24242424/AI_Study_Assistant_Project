@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, Achievements, ContinueLearning, ProfileCalendar, Progress, QuickStats, TodayPlan } from "@/components/dashboard/Widgets";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { Sidebar } from "@/components/dashboard/Sidebar";
+import { useAuth } from "@/hooks/use-auth";
 import { fetchAnalyticsOverview, type AnalyticsOverview } from "@/lib/analytics-api";
 import { fetchAttemptHistory, type AttemptHistoryItem } from "@/lib/attempt-api";
 import { extractApiError } from "@/lib/api-client";
@@ -16,11 +17,13 @@ interface DashboardData {
 }
 
 export function DashboardHomePage() {
+  const { isAuthenticated, isLoading } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const loadDashboard = useCallback(async () => {
+    if (isLoading || !isAuthenticated) return;
     setLoading(true);
     setError("");
     try {
@@ -38,9 +41,13 @@ export function DashboardHomePage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated, isLoading]);
 
-  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      void loadDashboard();
+    }
+  }, [isAuthenticated, isLoading, loadDashboard]);
 
   return (
     <div className="flex min-h-screen gap-5 bg-background p-3 font-sans sm:p-5">

@@ -5,6 +5,10 @@ export interface AnalyticsOverview {
   quiz_count: number;
   completed_attempt_count: number;
   average_score: number | null;
+  normal_attempt_count: number;
+  normal_average_score: number | null;
+  review_attempt_count: number;
+  review_average_score: number | null;
 }
 
 export interface AnalyticsProgressPoint {

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -59,6 +60,18 @@ class DocumentExtractionServiceTest {
 				DocumentUploadException.class,
 				() -> extractionService.validateAndExtract(oversized));
 		assertEquals(HttpStatus.CONTENT_TOO_LARGE, sizeException.getStatus());
+	}
+
+	@Test
+	void acceptsFileAtTheTenMegabyteLimit() {
+		byte[] content = new byte[(int) DocumentExtractionService.MAX_FILE_SIZE];
+		Arrays.fill(content, (byte) ' ');
+		content[0] = 'A';
+		MockMultipartFile file = new MockMultipartFile("file", "limit.txt", "text/plain", content);
+
+		var extracted = extractionService.validateAndExtract(file);
+
+		assertEquals(DocumentExtractionService.MAX_FILE_SIZE, extracted.fileSize());
 	}
 
 	@Test

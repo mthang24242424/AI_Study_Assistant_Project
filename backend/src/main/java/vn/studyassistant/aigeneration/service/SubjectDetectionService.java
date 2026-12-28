@@ -1,9 +1,15 @@
 package vn.studyassistant.aigeneration.service;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -68,20 +74,35 @@ public class SubjectDetectionService {
 			new DomainRule("Tiếng Anh", "Ngoại ngữ",
 					List.of("grammar", "vocabulary", "tense", "reading comprehension", "ielts", "toeic", "english", "tiếng anh", "tieng anh")));
 
+	private static final Duration AI_DETECT_COOLDOWN = Duration.ofSeconds(5);
+
 	private final DocumentExtractionService extractionService;
 	private final SubjectRepository subjectRepository;
 	private final GeminiClient geminiClient;
 	private final ObjectMapper objectMapper;
+	private final Clock clock;
+	private final ConcurrentHashMap<UUID, Instant> lastAiDetectByUser = new ConcurrentHashMap<>();
 
+	@Autowired
 	public SubjectDetectionService(
 			DocumentExtractionService extractionService,
 			SubjectRepository subjectRepository,
 			GeminiClient geminiClient,
 			ObjectMapper objectMapper) {
+		this(extractionService, subjectRepository, geminiClient, objectMapper, Clock.systemUTC());
+	}
+
+	SubjectDetectionService(
+			DocumentExtractionService extractionService,
+			SubjectRepository subjectRepository,
+			GeminiClient geminiClient,
+			ObjectMapper objectMapper,
+			Clock clock) {
 		this.extractionService = extractionService;
 		this.subjectRepository = subjectRepository;
 		this.geminiClient = geminiClient;
 		this.objectMapper = objectMapper;
+		this.clock = clock;
 	}
 
 	public SubjectDetectionResponse detect(UUID userId, MultipartFile file, String text, String fileName) {
@@ -92,18 +113,33 @@ public class SubjectDetectionService {
 		String excerpt = excerpt(extracted);
 		List<SubjectSummaryProjection> subjects = subjectRepository.findActiveSubjectsWithCounts(userId, null);
 
-		try {
-			PromptBuilder.Prompt prompt = buildPrompt(resolvedFileName, excerpt, subjects);
-			String raw = geminiClient.generate(prompt);
-			SubjectDetectionResponse aiResult = parseAiResponse(raw, subjects);
-			if (aiResult != null) {
-				return aiResult;
+		if (geminiClient.isConfigured() && tryAcquireAiDetectSlot(userId)) {
+			try {
+				PromptBuilder.Prompt prompt = buildPrompt(resolvedFileName, excerpt, subjects);
+				String raw = geminiClient.generate(prompt);
+				SubjectDetectionResponse aiResult = parseAiResponse(raw, subjects);
+				if (aiResult != null) {
+					return aiResult;
+				}
+			} catch (RuntimeException ignored) {
+				// Fallback to deterministic domain & existing-subject keyword matching when Gemini is unavailable.
 			}
-		} catch (RuntimeException ignored) {
-			// Fallback to deterministic domain & existing-subject keyword matching when Gemini is unavailable.
 		}
 
 		return detectByKeywords(resolvedFileName, excerpt, subjects);
+	}
+
+	private boolean tryAcquireAiDetectSlot(UUID userId) {
+		Instant now = clock.instant();
+		AtomicBoolean acquired = new AtomicBoolean(false);
+		lastAiDetectByUser.compute(userId, (key, previous) -> {
+			if (previous == null || !now.isBefore(previous.plus(AI_DETECT_COOLDOWN))) {
+				acquired.set(true);
+				return now;
+			}
+			return previous;
+		});
+		return acquired.get();
 	}
 
 	private String resolveText(MultipartFile file, String text) {
@@ -243,7 +279,7 @@ public class SubjectDetectionService {
 	}
 
 	private static String cleanFileNameToSubject(String fileName) {
-		String base = fileName.replaceAll("(?i)\\.(pdf|docx|txt)$", "")
+		String base = fileName.replaceAll("(?i)\\.(pdf|txt)$", "")
 				.replaceAll("[-_]+\\d{8,}$", "")
 				.replaceAll("[_-]+", " ")
 				.trim();

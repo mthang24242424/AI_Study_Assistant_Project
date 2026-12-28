@@ -8,4 +8,8 @@ public record AnalyticsOverviewResponse(
 		@JsonProperty("subject_count") long subjectCount,
 		@JsonProperty("quiz_count") long quizCount,
 		@JsonProperty("completed_attempt_count") long completedAttemptCount,
-		@JsonProperty("average_score") BigDecimal averageScore) { }
+		@JsonProperty("average_score") BigDecimal averageScore,
+		@JsonProperty("normal_attempt_count") long normalAttemptCount,
+		@JsonProperty("normal_average_score") BigDecimal normalAverageScore,
+		@JsonProperty("review_attempt_count") long reviewAttemptCount,
+		@JsonProperty("review_average_score") BigDecimal reviewAverageScore) { }

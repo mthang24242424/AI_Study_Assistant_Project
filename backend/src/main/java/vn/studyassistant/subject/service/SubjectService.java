@@ -3,12 +3,20 @@ package vn.studyassistant.subject.service;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.io.IOException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
+import vn.studyassistant.document.entity.StudyDocument;
+import vn.studyassistant.document.repository.StudyDocumentRepository;
+import vn.studyassistant.document.service.FileStorageService;
 import vn.studyassistant.subject.dto.SubjectRequest;
 import vn.studyassistant.subject.dto.SubjectResponse;
 import vn.studyassistant.subject.entity.Subject;
@@ -18,10 +26,18 @@ import vn.studyassistant.subject.repository.SubjectSummaryProjection;
 @Service
 public class SubjectService {
 
+	private static final Logger logger = LoggerFactory.getLogger(SubjectService.class);
 	private final SubjectRepository subjectRepository;
+	private final StudyDocumentRepository documentRepository;
+	private final FileStorageService fileStorageService;
 
-	public SubjectService(SubjectRepository subjectRepository) {
+	public SubjectService(
+			SubjectRepository subjectRepository,
+			StudyDocumentRepository documentRepository,
+			FileStorageService fileStorageService) {
 		this.subjectRepository = subjectRepository;
+		this.documentRepository = documentRepository;
+		this.fileStorageService = fileStorageService;
 	}
 
 	@Transactional(readOnly = true)
@@ -64,11 +80,33 @@ public class SubjectService {
 	@Transactional
 	public void delete(UUID userId, UUID subjectId) {
 		Subject subject = findOwnedActiveSubject(userId, subjectId);
+		List<StudyDocument> documents = documentRepository.findAllBySubjectIdAndUserId(subjectId, userId);
+		documentRepository.deleteAll(documents);
+		documentRepository.flush();
 		Instant deletedAt = Instant.now();
 		// Both updates share this transaction. Attempts and answer snapshots keep their FKs/data.
 		subjectRepository.softDeleteActiveQuizzes(subjectId, deletedAt);
 		subject.softDelete(deletedAt);
 		subjectRepository.flush();
+		Runnable deleteFiles = () -> {
+			for (StudyDocument document : documents) {
+				try {
+					fileStorageService.delete(document.getFilePath());
+				} catch (IOException | RuntimeException exception) {
+					logger.error("Unable to remove stored document {} after subject deletion", document.getId(), exception);
+				}
+			}
+		};
+		if (TransactionSynchronizationManager.isSynchronizationActive()) {
+			TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+				@Override
+				public void afterCommit() {
+					deleteFiles.run();
+				}
+			});
+		} else {
+			deleteFiles.run();
+		}
 	}
 
 	private Subject findOwnedActiveSubject(UUID userId, UUID subjectId) {

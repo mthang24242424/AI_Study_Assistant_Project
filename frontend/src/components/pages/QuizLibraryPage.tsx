@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Copy,
   FileQuestion,
   LoaderCircle,
   Play,
@@ -14,7 +15,7 @@ import { PageLayout, PageTitle, SectionCard } from "@/components/layout/PageLayo
 import { Button } from "@/components/ui/button";
 import { startAttempt } from "@/lib/attempt-api";
 import { extractApiError } from "@/lib/api-client";
-import { fetchSubjectQuizzes } from "@/lib/quiz-api";
+import { duplicateQuiz, fetchSubjectQuizzes } from "@/lib/quiz-api";
 import { fetchSubjects } from "@/lib/subject-api";
 import type { QuizPage, QuizSummary } from "@/types/quiz";
 import type { Subject } from "@/types/subject";
@@ -37,6 +38,8 @@ export function QuizLibraryPage() {
   const [loadingSubjects, setLoadingSubjects] = useState(true);
   const [loading, setLoading] = useState(false);
   const [startingId, setStartingId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -113,12 +116,25 @@ export function QuizLibraryPage() {
     setStartingId(id);
     setError("");
     try {
-      const attempt = await startAttempt(id);
+      const attempt = await startAttempt(id, shuffleQuestions);
       await navigate({ to: "/exam/$attemptId", params: { attemptId: attempt.attempt_id } });
     } catch (cause) {
       setError(extractApiError(cause).message);
     } finally {
       setStartingId(null);
+    }
+  }
+
+  async function duplicateCurrentQuiz(id: string) {
+    setDuplicatingId(id);
+    setError("");
+    try {
+      const duplicate = await duplicateQuiz(id);
+      await navigate({ to: "/quizzes/$id", params: { id: duplicate.id } });
+    } catch (cause) {
+      setError(extractApiError(cause).message);
+    } finally {
+      setDuplicatingId(null);
     }
   }
 
@@ -166,6 +182,15 @@ export function QuizLibraryPage() {
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  aria-label="Trộn thứ tự câu hỏi"
+                  checked={shuffleQuestions}
+                  onChange={(event) => setShuffleQuestions(event.target.checked)}
+                />
+                Trộn thứ tự câu hỏi
               </label>
             </div>
           }
@@ -219,6 +244,8 @@ export function QuizLibraryPage() {
                       quiz={quiz}
                       onStart={() => void beginQuiz(quiz.id)}
                       starting={startingId === quiz.id}
+                      onDuplicate={() => void duplicateCurrentQuiz(quiz.id)}
+                      duplicating={duplicatingId === quiz.id}
                     />
                   ))}
                 </tbody>
@@ -283,10 +310,14 @@ function QuizRow({
   quiz,
   onStart,
   starting,
+  onDuplicate,
+  duplicating,
 }: {
   quiz: QuizSummary;
   onStart: () => void;
   starting: boolean;
+  onDuplicate: () => void;
+  duplicating: boolean;
 }) {
   return (
     <tr>
@@ -322,6 +353,16 @@ function QuizRow({
             <Link to="/quizzes/$id" params={{ id: quiz.id }}>
               Chi tiết <ArrowRight />
             </Link>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onDuplicate}
+            disabled={duplicating}
+            aria-label={`Sao chép đề ${quiz.title}`}
+          >
+            {duplicating ? <LoaderCircle className="animate-spin" /> : <Copy />}
+            {duplicating ? "Đang sao chép…" : "Sao chép đề"}
           </Button>
         </div>
       </td>

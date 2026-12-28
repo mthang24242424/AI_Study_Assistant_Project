@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from "react";
-import { ArrowLeft, BookOpen, Check, Clock3, Download, GraduationCap, LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Clock3, Copy, Download, GraduationCap, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, PageTitle, SectionCard, StatCard } from "@/components/layout/PageLayout";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { fetchQuiz, updateQuiz, deleteQuiz, updateQuestion, deleteQuestion, downloadQuizPdf } from "@/lib/quiz-api";
+import { fetchQuiz, updateQuiz, deleteQuiz, duplicateQuiz, updateQuestion, deleteQuestion, downloadQuizPdf } from "@/lib/quiz-api";
 import { extractApiError } from "@/lib/api-client";
 import type { QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
 import { isDifficulty } from "@/components/pages/QuizGenerationComponents";
@@ -39,6 +39,9 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
   const [questionDraft, setQuestionDraft] = useState<QuizQuestionUpdatePayload | null>(null);
   const [startBusy, setStartBusy] = useState(false);
   const [startError, setStartError] = useState("");
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
+  const [duplicateError, setDuplicateError] = useState("");
   const [pdfMode, setPdfMode] = useState<"blank" | "answer" | null>(null);
   const [pdfError, setPdfError] = useState("");
 
@@ -86,12 +89,26 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
     setStartBusy(true);
     setStartError("");
     try {
-      const attempt = await startAttempt(quiz.id);
+      const attempt = await startAttempt(quiz.id, shuffleQuestions);
       await navigate({ to: "/exam/$attemptId", params: { attemptId: attempt.attempt_id } });
     } catch (cause) {
       setStartError(extractApiError(cause).message);
     } finally {
       setStartBusy(false);
+    }
+  }
+
+  async function duplicateCurrentQuiz() {
+    if (!quiz) return;
+    setDuplicating(true);
+    setDuplicateError("");
+    try {
+      const duplicate = await duplicateQuiz(quiz.id);
+      await navigate({ to: "/quizzes/$id", params: { id: duplicate.id } });
+    } catch (cause) {
+      setDuplicateError(extractApiError(cause).message);
+    } finally {
+      setDuplicating(false);
     }
   }
 
@@ -194,6 +211,19 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
             <PageTitle detail={
               <div className="flex flex-wrap gap-2">
                 <Button onClick={() => void beginAttempt()} disabled={startBusy || quiz.questions.length === 0}>{startBusy ? <LoaderCircle className="animate-spin" /> : <GraduationCap />} Làm bài</Button>
+                <label className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    aria-label="Trộn thứ tự câu hỏi"
+                    checked={shuffleQuestions}
+                    onChange={(event) => setShuffleQuestions(event.target.checked)}
+                  />
+                  Trộn thứ tự câu hỏi
+                </label>
+                <Button variant="outline" onClick={() => void duplicateCurrentQuiz()} disabled={duplicating}>
+                  {duplicating ? <LoaderCircle className="animate-spin" /> : <Copy />}
+                  {duplicating ? "Đang sao chép…" : "Sao chép đề"}
+                </Button>
                 <Button variant="outline" onClick={() => void exportPdf("blank")} disabled={pdfMode !== null || quiz.questions.length === 0}>{pdfMode === "blank" ? <LoaderCircle className="animate-spin" /> : <Download />} Đề trắng PDF</Button>
                 <Button variant="outline" onClick={() => void exportPdf("answer")} disabled={pdfMode !== null || quiz.questions.length === 0}>{pdfMode === "answer" ? <LoaderCircle className="animate-spin" /> : <Download />} Kèm đáp án PDF</Button>
                 <Button variant="outline" onClick={openEdit}><Pencil /> Sửa đề</Button>
@@ -206,6 +236,7 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
               <div><dt className="text-xs text-muted-foreground">Ngày tạo</dt><dd className="mt-1 font-medium text-ink">{new Date(quiz.createdAt).toLocaleString("vi-VN")}</dd></div>
             </dl>
             {startError && <p role="alert" className="mt-4 text-sm text-destructive">{startError}</p>}
+            {duplicateError && <p role="alert" className="mt-2 text-sm text-destructive">{duplicateError}</p>}
             {pdfError && <p role="alert" className="mt-2 text-sm text-destructive">{pdfError}</p>}
           </SectionCard>
           <SectionCard>

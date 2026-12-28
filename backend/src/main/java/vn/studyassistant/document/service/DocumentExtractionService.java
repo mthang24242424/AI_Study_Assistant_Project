@@ -18,7 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class DocumentExtractionService {
 
-	public static final long MAX_FILE_SIZE = 50L * 1024 * 1024;
+	public static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
 	private static final int PDF_HEADER_SCAN_BYTES = 1024;
 
 	private final PdfOcrService pdfOcrService;

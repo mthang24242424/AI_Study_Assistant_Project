@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
+import java.time.LocalDate;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,10 +62,9 @@ class QuizGenerationServiceTest {
 
 		service.generate(userId, request);
 
-		org.mockito.InOrder order = org.mockito.Mockito.inOrder(rateLimit, client, rateLimit);
+		org.mockito.InOrder order = org.mockito.Mockito.inOrder(rateLimit, client);
 		order.verify(rateLimit).checkAndReserve(userId);
 		order.verify(client).generate(org.mockito.ArgumentMatchers.any());
-		order.verify(rateLimit).commitSuccess(userId);
 	}
 
 	@Test
@@ -101,6 +101,23 @@ class QuizGenerationServiceTest {
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.generate(userId, request))
 				.isInstanceOf(InvalidAIResponseException.class);
 		verify(client, org.mockito.Mockito.times(2)).generate(org.mockito.ArgumentMatchers.any());
+		verify(previewService, never()).create(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList());
+	}
+
+	@Test
+	void releasesDailyReservationWhenGeminiCallFails() {
+		GenerateQuizRequest request = request("x".repeat(150));
+		LocalDate reservationDate = LocalDate.of(2026, 12, 15);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Môn", null)));
+		when(rateLimit.checkAndReserve(userId)).thenReturn(reservationDate);
+		when(client.generate(org.mockito.ArgumentMatchers.any()))
+				.thenThrow(new GeminiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "AI unavailable"));
+
+		assertThatThrownBy(() -> service.generate(userId, request)).isInstanceOf(GeminiException.class);
+
+		verify(rateLimit).releaseOnFailure(userId, reservationDate);
 		verify(previewService, never()).create(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
 				org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList());
 	}

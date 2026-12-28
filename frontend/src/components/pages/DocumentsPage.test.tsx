@@ -156,7 +156,8 @@ describe("DocumentsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Tải tài liệu" }));
     const file = new File(["%PDF-1.7"], "chuan-hoa.pdf", { type: "application/pdf" });
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, DOCX hoặc TXT"), {
+    Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
       target: { files: [file] },
     });
     await screen.findByText(/Nhận diện: Cơ sở dữ liệu/);
@@ -168,6 +169,33 @@ describe("DocumentsPage", () => {
       "href",
       "/quiz-generator?subjectId=subject-1&documentId=doc-1",
     );
+  });
+
+  it("rejects non-PDF/TXT files and files exceeding 10 MB in the upload dialog", async () => {
+    render(<DocumentsPage />);
+    await screen.findByText("chuan-hoa.pdf");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tải tài liệu" }));
+    const docxFile = new File(["docx"], "bai-giang.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+      target: { files: [docxFile] },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Chỉ chấp nhận tệp PDF hoặc TXT hợp lệ.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tải lên" }));
+    expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
+
+    const oversizedFile = new File(["%PDF-1.7"], "qua-lon.pdf", { type: "application/pdf" });
+    Object.defineProperty(oversizedFile, "size", { value: 11 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+      target: { files: [oversizedFile] },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/vượt quá giới hạn 10 MB/);
+    fireEvent.click(screen.getByRole("button", { name: "Tải lên" }));
+    expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
   });
 
   it("previews content and deletes a document", async () => {

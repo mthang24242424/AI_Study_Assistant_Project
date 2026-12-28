@@ -1,7 +1,6 @@
-import { ArrowRight, BookOpen, FilePlus2, FileText, GraduationCap, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import { BookOpen, FileText, GraduationCap, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { documents, subjects } from "@/data/mockData";
 import { PageLayout, PageTitle, SectionCard, StatCard } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,8 +8,6 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { createSubject, deleteSubject, fetchSubjects, updateSubject } from "@/lib/subject-api";
 import { extractApiError } from "@/lib/api-client";
 import type { Subject, SubjectPayload } from "@/types/subject";
-
-const tones: Record<string, string> = { primary: "bg-accent text-primary", info: "bg-info-soft text-info", success: "bg-success-soft text-success", warning: "bg-warning-soft text-warning" };
 
 export function SubjectsPage({ initialSearch = "" }: { initialSearch?: string | undefined } = {}) {
   const [items, setItems] = useState<Subject[]>([]);
@@ -103,25 +100,5 @@ function SubjectEditor({ open, subject, onOpenChange, onSave }: { open: boolean;
     </DialogContent>
   </Dialog>;
 }
-
-export function SubjectDetailPage() {
-  const subject = subjects[0];
-  const items = documents.filter((item) => item.subject === subject.name);
-  const Icon = subject.icon;
-  return (
-    <PageLayout title={subject.name} description={`${subject.code} · ${subject.description}`} action={<Link to="/quiz-generator" className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"><Sparkles className="size-4" /> Create with AI</Link>}>
-      <div className="grid gap-4 sm:grid-cols-3"><StatCard label="Study materials" value={`${subject.documents}`} note="Files in this subject" icon={FileText} tone="info" /><StatCard label="Quiz sets" value={`${subject.quizzes}`} note="Practice and review" icon={GraduationCap} tone="success" /><StatCard label="Your progress" value={`${subject.progress}%`} note="Based on completed practice" icon={Icon} /></div>
-      <SectionCard>
-        <PageTitle detail={<div className="flex gap-2"><button type="button" className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm text-ink"><FilePlus2 className="size-4" /> Add material</button><Link to="/documents" className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-primary">View all</Link></div>}>Recent materials</PageTitle>
-        <div className="divide-y divide-border">{items.length ? items.map((doc) => <div key={doc.id} className="flex flex-wrap items-center gap-3 py-4"><span className={`grid size-10 place-items-center rounded-xl ${tones[doc.color]}`}><FileText className="size-5" /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink">{doc.name}</p><p className="mt-1 text-xs text-muted-foreground">{doc.type} · {doc.size} · Added {doc.added}</p></div><button type="button" className="rounded-xl border px-3 py-2 text-xs font-medium text-ink">Preview</button></div>) : <p className="py-8 text-sm text-muted-foreground">No study materials yet.</p>}</div>
-      </SectionCard>
-      <SectionCard>
-        <PageTitle detail={<Link to="/quizzes" className="text-xs font-medium text-primary">View all quiz sets <ArrowRight className="ml-1 inline size-3.5" /></Link>}>Recent quiz sets</PageTitle>
-        <div className="grid gap-3 sm:grid-cols-2">{["Core concepts review", "Chapter 1 practice", "Key terms check"].slice(0, Math.min(3, subject.quizzes)).map((title, index) => <Link key={title} to="/quizzes" className="flex items-center gap-3 rounded-2xl border p-4 hover:border-primary/40"><span className={`grid size-10 place-items-center rounded-xl ${tones[subject.color]}`}><GraduationCap className="size-5" /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink">{title}</p><p className="mt-1 text-xs text-muted-foreground">{index === 0 ? 15 : 10} questions · {index === 0 ? "Medium" : "Easy"}</p></div><ArrowRight className="size-4 text-muted-foreground" /></Link>)}</div>
-      </SectionCard>
-    </PageLayout>
-  );
-}
-
 
 
