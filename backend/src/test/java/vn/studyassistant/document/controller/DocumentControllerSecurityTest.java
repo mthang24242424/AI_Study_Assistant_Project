@@ -30,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import vn.studyassistant.common.config.SecurityConfig;
 import vn.studyassistant.document.dto.DocumentResponse;
+import vn.studyassistant.document.service.DocumentAskService;
 import vn.studyassistant.document.service.DocumentService;
 
 @org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest(DocumentController.class)
@@ -41,6 +42,9 @@ class DocumentControllerSecurityTest {
 
 	@MockitoBean
 	private DocumentService documentService;
+
+	@MockitoBean
+	private DocumentAskService documentAskService;
 
 	@MockitoBean
 	private JwtDecoder jwtDecoder;

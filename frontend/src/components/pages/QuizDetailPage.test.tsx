@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   updateQuestion: vi.fn(),
   deleteQuestion: vi.fn(),
   downloadQuizPdf: vi.fn(),
+  exportQuizPdf: vi.fn(),
   startAttempt: vi.fn(),
   navigate: vi.fn(),
 }));
@@ -26,6 +27,7 @@ vi.mock("@/lib/quiz-api", () => ({
   updateQuestion: api.updateQuestion,
   deleteQuestion: api.deleteQuestion,
   downloadQuizPdf: api.downloadQuizPdf,
+  exportQuizPdf: api.exportQuizPdf,
 }));
 
 vi.mock("@/lib/attempt-api", () => ({
@@ -116,6 +118,17 @@ describe("QuizDetailPage", () => {
       id: "quiz-copy-1",
       title: "Ôn tập chuẩn hóa CSDL (Bản sao)",
     });
+    api.exportQuizPdf.mockResolvedValue(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => "blob:detail-preview"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
     api.navigate.mockResolvedValue(undefined);
   });
 
@@ -167,6 +180,27 @@ describe("QuizDetailPage", () => {
         to: "/quizzes/$id",
         params: { id: "quiz-copy-1" },
       }),
+    );
+  });
+
+  it("opens PDF export preview dialog when clicking blank PDF button", async () => {
+    render(<QuizDetailPage quizId="quiz-1" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Đề trắng PDF/ }));
+
+    expect(await screen.findByText("Chọn mẫu trình bày đề PDF")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Đề ôn tập Hiện đại/ }));
+    expect(await screen.findByRole("textbox", { name: "Sửa tiêu đề trực tiếp" })).toHaveTextContent(
+      "Ôn tập chuẩn hóa CSDL",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Bản PDF thực tế" }));
+    await waitFor(() =>
+      expect(api.exportQuizPdf).toHaveBeenCalledWith(
+        "quiz-1",
+        expect.objectContaining({ mode: "blank", title: "Ôn tập chuẩn hóa CSDL" }),
+        expect.anything(),
+      ),
     );
   });
 });

@@ -6,10 +6,11 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { fetchQuiz, updateQuiz, deleteQuiz, duplicateQuiz, updateQuestion, deleteQuestion, downloadQuizPdf } from "@/lib/quiz-api";
+import { fetchQuiz, updateQuiz, deleteQuiz, duplicateQuiz, updateQuestion, deleteQuestion } from "@/lib/quiz-api";
 import { extractApiError } from "@/lib/api-client";
-import type { QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
+import type { PdfExportMode, QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
 import { isDifficulty } from "@/components/pages/QuizGenerationComponents";
+import { PdfExportDialog } from "@/components/pages/PdfExportDialog";
 import { startAttempt } from "@/lib/attempt-api";
 
 const difficultyLabels: Record<QuizDifficulty, string> = {
@@ -42,8 +43,7 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [duplicateError, setDuplicateError] = useState("");
-  const [pdfMode, setPdfMode] = useState<"blank" | "answer" | null>(null);
-  const [pdfError, setPdfError] = useState("");
+  const [pdfDialogMode, setPdfDialogMode] = useState<PdfExportMode | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,27 +109,6 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
       setDuplicateError(extractApiError(cause).message);
     } finally {
       setDuplicating(false);
-    }
-  }
-
-  async function exportPdf(mode: "blank" | "answer") {
-    if (!quiz) return;
-    setPdfMode(mode);
-    setPdfError("");
-    try {
-      const blob = await downloadQuizPdf(quiz.id, mode);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${quiz.title.replace(/[\\/:*?"<>|]/g, "-")}-${mode}.pdf`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) {
-      setPdfError(extractApiError(cause).message);
-    } finally {
-      setPdfMode(null);
     }
   }
 
@@ -224,8 +203,8 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
                   {duplicating ? <LoaderCircle className="animate-spin" /> : <Copy />}
                   {duplicating ? "Đang sao chép…" : "Sao chép đề"}
                 </Button>
-                <Button variant="outline" onClick={() => void exportPdf("blank")} disabled={pdfMode !== null || quiz.questions.length === 0}>{pdfMode === "blank" ? <LoaderCircle className="animate-spin" /> : <Download />} Đề trắng PDF</Button>
-                <Button variant="outline" onClick={() => void exportPdf("answer")} disabled={pdfMode !== null || quiz.questions.length === 0}>{pdfMode === "answer" ? <LoaderCircle className="animate-spin" /> : <Download />} Kèm đáp án PDF</Button>
+                <Button variant="outline" onClick={() => setPdfDialogMode("blank")} disabled={quiz.questions.length === 0}><Download /> Đề trắng PDF</Button>
+                <Button variant="outline" onClick={() => setPdfDialogMode("answer")} disabled={quiz.questions.length === 0}><Download /> Kèm đáp án PDF</Button>
                 <Button variant="outline" onClick={openEdit}><Pencil /> Sửa đề</Button>
                 <Button variant="destructive" onClick={() => { setDeleteError(""); setDeleteOpen(true); }}><Trash2 /> Xóa đề</Button>
               </div>
@@ -237,7 +216,6 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
             </dl>
             {startError && <p role="alert" className="mt-4 text-sm text-destructive">{startError}</p>}
             {duplicateError && <p role="alert" className="mt-2 text-sm text-destructive">{duplicateError}</p>}
-            {pdfError && <p role="alert" className="mt-2 text-sm text-destructive">{pdfError}</p>}
           </SectionCard>
           <SectionCard>
             <PageTitle detail={<span className="text-xs text-muted-foreground">{quiz.questions.length} câu hỏi</span>}>Câu hỏi, đáp án và giải thích</PageTitle>
@@ -317,6 +295,17 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
           <AlertDialogFooter><AlertDialogCancel disabled={questionBusy}>Hủy</AlertDialogCancel><AlertDialogAction asChild><Button variant="destructive" disabled={questionBusy} onClick={(event) => void confirmQuestionDelete(event)}>{questionBusy ? <LoaderCircle className="animate-spin" /> : <Trash2 />}Xóa câu hỏi</Button></AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {quiz && (
+        <PdfExportDialog
+          quiz={quiz}
+          initialMode={pdfDialogMode ?? "blank"}
+          open={pdfDialogMode !== null}
+          onOpenChange={(open) => {
+            if (!open) setPdfDialogMode(null);
+          }}
+        />
+      )}
     </PageLayout>
   );
 }

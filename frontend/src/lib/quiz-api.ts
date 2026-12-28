@@ -1,5 +1,12 @@
 import { apiClient } from "@/lib/api-client";
-import type { QuizDetail, QuizPage, QuizQuestion, QuizQuestionUpdatePayload, QuizUpdatePayload } from "@/types/quiz";
+import type {
+  PdfExportPayload,
+  QuizDetail,
+  QuizPage,
+  QuizQuestion,
+  QuizQuestionUpdatePayload,
+  QuizUpdatePayload,
+} from "@/types/quiz";
 
 export async function fetchSubjectQuizzes(
   subjectId: string,
@@ -22,6 +29,18 @@ export async function downloadQuizPdf(id: string, mode: "blank" | "answer"): Pro
   const response = await apiClient.get<Blob>(`/quizzes/${id}/export`, {
     params: { mode },
     responseType: "blob",
+  });
+  return response.data;
+}
+
+export async function exportQuizPdf(
+  id: string,
+  payload: PdfExportPayload,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const response = await apiClient.post<Blob>(`/quizzes/${id}/export`, payload, {
+    responseType: "blob",
+    signal,
   });
   return response.data;
 }
