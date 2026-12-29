@@ -25,4 +25,41 @@ class PromptBuilderTest {
 		assertThat(prompt.systemInstruction()).contains("súc tích", "1–2 câu");
 		assertThat(prompt.userContent()).contains("DANH SÁCH CÂU HỎI ĐÃ CÓ", "Câu hỏi đã có số 1?");
 	}
+
+	@Test
+	void includesDistinctBloomGuidanceForEachDifficultyLevel() {
+		PromptBuilder.Prompt easy = builder.build("Nội dung", 10, "EASY");
+		PromptBuilder.Prompt medium = builder.build("Nội dung", 10, "MEDIUM");
+		PromptBuilder.Prompt hard = builder.build("Nội dung", 10, "HARD");
+
+		assertThat(easy.systemInstruction()).contains("EASY — DỄ", "70%", "Nhận biết");
+		assertThat(medium.systemInstruction()).contains("MEDIUM — TRUNG BÌNH", "45%", "Thông hiểu", "20%", "Vận dụng");
+		assertThat(hard.systemInstruction()).contains("HARD — KHÓ", "85%", "Phân tích và Tổng hợp", "I, II, III, IV");
+	}
+
+	@Test
+	void instructsModelToUsePlainUnicodeInsteadOfLatex() {
+		PromptBuilder.Prompt prompt = builder.build("Nội dung", 10, "MEDIUM");
+
+		assertThat(prompt.systemInstruction()).contains("TUYỆT ĐỐI KHÔNG dùng cú pháp LaTeX", "O₂", "β-1,4-glycosidic", "Gram⁺");
+	}
+
+	@Test
+	void reinforcesHardDifficultyInsideUserContent() {
+		PromptBuilder.Prompt prompt = builder.build("Nội dung", 20, "HARD");
+
+		assertThat(prompt.userContent()).contains("YÊU CẦU ĐỘ KHÓ (HARD", "I, II, III, IV", "85%", "explanation");
+	}
+
+	@Test
+	void placesExplanationBeforeCorrectAnswerInSchemaAndBalancesOptions() {
+		PromptBuilder.Prompt prompt = builder.build("Nội dung", 20, "HARD");
+		String system = prompt.systemInstruction();
+
+		int explanationIndex = system.indexOf("\"explanation\":\"...\"");
+		int correctIndex = system.indexOf("\"correct_answer\":\"A|B|C|D\"");
+		assertThat(explanationIndex).isGreaterThan(0);
+		assertThat(correctIndex).isGreaterThan(explanationIndex);
+		assertThat(system).contains("Phân bổ đều đáp án đúng", "Không chèn ký tự xuống dòng thật");
+	}
 }

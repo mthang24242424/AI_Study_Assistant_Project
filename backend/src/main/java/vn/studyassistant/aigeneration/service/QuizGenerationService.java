@@ -4,9 +4,12 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +39,8 @@ public class QuizGenerationService {
 	public static final int MAX_TOTAL_QUESTIONS_PER_QUIZ = 300;
 
 	private static final Logger logger = LoggerFactory.getLogger(QuizGenerationService.class);
+	private static final Pattern CHAPTER_PREFIX_PATTERN = Pattern.compile(
+			"(?iuU)\\b((?:chương|chapter)\\s+(?:\\d+|[ivxlcdm]+))\\b");
 	private final AiRateLimitService rateLimitService;
 	private final PromptBuilder promptBuilder;
 	private final GeminiClient geminiClient;
@@ -168,9 +173,10 @@ public class QuizGenerationService {
 				userId,
 				totalQuestions,
 				existingQuestionTexts,
-				(batchSize, avoidList) -> {
+				(batchIndex, totalBatches, batchSize, avoidList, avoidChapters) -> {
+					String slicedText = sliceTextForBatch(rawText, batchIndex, totalBatches);
 					PromptBuilder.Prompt prompt = promptBuilder.build(
-							rawText, batchSize, difficulty, avoidList, conciseExplanation);
+							slicedText, batchSize, difficulty, avoidList, conciseExplanation);
 					return attempt -> geminiClient.generate(attempt == 0 ? prompt : promptBuilder.retry(prompt));
 				});
 	}
@@ -193,37 +199,131 @@ public class QuizGenerationService {
 
 		String focus = rawFocus == null ? "" : rawFocus.trim();
 		boolean conciseExplanation = totalQuestions >= MAX_SINGLE_BATCH;
-		return executeBatchedGeneration(
-				userId,
-				totalQuestions,
-				existingQuestionTexts,
-				(batchSize, avoidList) -> {
-					String systemInstruction = promptBuilder.build(
-							"Nội dung mẫu", batchSize, difficulty, List.of(), conciseExplanation).systemInstruction();
-					StringBuilder userContent = new StringBuilder();
-					userContent.append("Hãy tạo chính xác ").append(batchSize)
-							.append(" câu hỏi trắc nghiệm bằng tiếng Việt ở độ khó ").append(difficulty)
-							.append(" từ tệp PDF đính kèm (").append(document.getTitle()).append(").\n");
-					if (!focus.isBlank()) {
-						userContent.append("PHẠM VI ƯU TIÊN: Chỉ tập trung vào nội dung thuộc: \"").append(focus)
-								.append("\". Tự tra cứu đúng các chương/bài/trang tương ứng trong toàn bộ tệp PDF.\n");
-					} else {
-						userContent.append("Tổng hợp trải đều các ý trọng tâm trong tệp PDF.\n");
-					}
-					userContent.append(promptBuilder.buildAvoidanceBlock(avoidList));
-					userContent.append("Chỉ trả về JSON hợp lệ đúng schema đã yêu cầu, không thêm văn bản ngoài JSON.");
-					String basePrompt = userContent.toString();
-					return attempt -> {
-						String promptText = attempt == 0 ? basePrompt
-								: basePrompt + "\nLƯU Ý: Lần trả lời trước sai schema JSON hoặc thiếu số lượng câu hỏi. Hãy trả đúng JSON hợp lệ gồm đúng "
-										+ batchSize + " câu hỏi.";
-						return geminiClient.generateFromFile(
-								systemInstruction,
-								promptText,
-								cachedFile.uri(),
-								cachedFile.mimeType());
-					};
-				});
+		LocalDate reservationDate = rateLimitService.checkAndReserve(userId);
+		try {
+			return executeBatchedGenerationWithReservation(
+					userId,
+					reservationDate,
+					totalQuestions,
+					existingQuestionTexts,
+					(batchIndex, totalBatches, batchSize, avoidList, avoidChapters) -> {
+						String systemInstruction = promptBuilder.build(
+								"Nội dung mẫu", batchSize, difficulty, List.of(), conciseExplanation).systemInstruction();
+						StringBuilder userContent = new StringBuilder();
+						userContent.append("Hãy tạo chính xác ").append(batchSize)
+								.append(" câu hỏi trắc nghiệm bằng tiếng Việt ở độ khó ").append(difficulty)
+								.append(" từ tệp PDF đính kèm (").append(document.getTitle()).append(").\n");
+						if (!focus.isBlank()) {
+							userContent.append("PHẠM VI ƯU TIÊN: Chỉ tập trung vào nội dung thuộc: \"").append(focus)
+									.append("\". Tự tra cứu đúng các chương/bài/trang tương ứng trong toàn bộ tệp PDF.\n");
+							if (totalBatches > 1) {
+								userContent.append(batchIndex == 0
+										? "PHÂN CHIA ĐỢT 1/2: Tập trung vào các nội dung mở đầu và cốt lõi thuộc phạm vi ưu tiên.\n"
+										: "PHÂN CHIA ĐỢT 2/2: Khai thác các khía cạnh còn lại, chuyên sâu và vận dụng khác hẳn đợt 1.\n");
+							}
+						} else if (totalBatches > 1) {
+							if (batchIndex == 0) {
+								userContent.append("PHÂN CHIA PHẠM VI ĐỢT 1/2: CHỈ ra câu hỏi từ các chương ở NỬA ĐẦU tệp PDF (từ Mở đầu đến khoảng giữa sách). KHÔNG lấy câu từ nửa sau.\n");
+							} else {
+								userContent.append("PHÂN CHIA PHẠM VI ĐỢT 2/2: CHỈ ra câu hỏi từ các chương ở NỬA SAU tệp PDF (từ khoảng giữa sách đến hết chương cuối). Ưu tiên tối đa các chương/chủ đề CHƯA hỏi ở Đợt 1; nếu mọi chương đều đã xuất hiện, hãy khai thác bài/mục/cơ chế/góc độ KHÁC hoàn toàn với danh sách câu đã có.\n");
+								if (!avoidChapters.isEmpty() && avoidChapters.size() <= 5) {
+									userContent.append("CÁC CHƯƠNG ĐÃ KHAI THÁC Ở ĐỢT 1 (HÃY TRÁNH RA LẠI, ƯU TIÊN CÁC CHƯƠNG CÒN LẠI): ")
+											.append(String.join("; ", avoidChapters))
+											.append(".\n");
+								}
+							}
+						} else {
+							userContent.append("Tổng hợp trải đều các ý trọng tâm trong tệp PDF.\n");
+						}
+						userContent.append(promptBuilder.userDifficultyReminder(difficulty));
+						userContent.append(promptBuilder.buildAvoidanceBlock(avoidList));
+						userContent.append("Chỉ trả về JSON hợp lệ đúng schema (explanation TRƯỚC correct_answer), không thêm văn bản ngoài JSON.");
+						String basePrompt = userContent.toString();
+						return attempt -> {
+							String promptText = attempt == 0 ? basePrompt
+									: basePrompt + "\nLƯU Ý: Lần trả lời trước sai schema JSON hoặc thiếu số lượng câu hỏi. Hãy trả đúng JSON hợp lệ gồm đúng "
+											+ batchSize + " câu hỏi.";
+							return geminiClient.generateFromFile(
+									systemInstruction,
+									promptText,
+									cachedFile.uri(),
+									cachedFile.mimeType());
+						};
+					},
+					false);
+		} catch (GeminiException exception) {
+			geminiFileService.evict(document.getId());
+			String extracted = document.getExtractedContent() == null ? "" : document.getExtractedContent().strip();
+			int extractedLen = extracted.codePointCount(0, extracted.length());
+			if (exception.getStatus() != HttpStatus.TOO_MANY_REQUESTS && extractedLen >= MIN_SOURCE_LENGTH) {
+				logger.warn("PDF File API failed for document {} ({}); falling back to extracted text ({} chars)",
+						document.getId(), exception.getMessage(), extractedLen);
+				String boundedText = extractBoundedText(extracted, focus, MAX_SOURCE_LENGTH);
+				return executeBatchedGenerationWithReservation(
+						userId,
+						reservationDate,
+						totalQuestions,
+						existingQuestionTexts,
+						(batchIndex, totalBatches, batchSize, avoidList, avoidChapters) -> {
+							String slicedText = sliceTextForBatch(boundedText, batchIndex, totalBatches);
+							PromptBuilder.Prompt prompt = promptBuilder.build(
+									slicedText, batchSize, difficulty, avoidList, conciseExplanation);
+							return attempt -> geminiClient.generate(attempt == 0 ? prompt : promptBuilder.retry(prompt));
+						},
+						true);
+			}
+			rateLimitService.releaseOnFailure(userId, reservationDate);
+			throw exception;
+		} catch (RuntimeException exception) {
+			rateLimitService.releaseOnFailure(userId, reservationDate);
+			throw exception;
+		}
+	}
+
+	static String sliceTextForBatch(String rawText, int batchIndex, int totalBatches) {
+		if (rawText == null || totalBatches != 2 || rawText.length() < 4_000) {
+			return rawText;
+		}
+		int mid = rawText.length() / 2;
+		int splitAt = rawText.indexOf('\n', mid);
+		if (splitAt < 0 || splitAt > mid + 500) {
+			splitAt = rawText.indexOf(". ", mid);
+		}
+		if (splitAt < 0 || splitAt > mid + 500) {
+			splitAt = mid;
+		}
+		int overlap = 300;
+		if (batchIndex == 0) {
+			return rawText.substring(0, Math.min(rawText.length(), splitAt + overlap)).strip();
+		}
+		return rawText.substring(Math.max(0, splitAt - overlap)).strip();
+	}
+
+	static String extractBoundedText(String raw, String focus, int maxChars) {
+		String normalized = raw == null ? "" : raw.strip();
+		if (focus != null && !focus.isBlank()) {
+			String firstTopic = focus.split("[,;\\n]+")[0].trim().toLowerCase();
+			if (!firstTopic.isEmpty()) {
+				int matchIndex = normalized.toLowerCase().indexOf(firstTopic);
+				if (matchIndex >= 0) {
+					int lineStart = normalized.lastIndexOf('\n', matchIndex);
+					int start = lineStart >= 0 ? lineStart + 1 : Math.max(0, matchIndex - 200);
+					String focused = normalized.substring(start);
+					return focused.length() <= maxChars ? focused : focused.substring(0, maxChars);
+				}
+			}
+		}
+		if (normalized.length() <= maxChars) {
+			return normalized;
+		}
+		int part = Math.max(1000, (maxChars - 24) / 3);
+		String first = normalized.substring(0, Math.min(part, normalized.length()));
+		int midStart = Math.max(0, (normalized.length() / 2) - (part / 2));
+		String middle = normalized.substring(midStart, Math.min(normalized.length(), midStart + part));
+		int endStart = Math.max(0, normalized.length() - part);
+		String last = normalized.substring(endStart);
+		String combined = first + "\n\n...\n\n" + middle + "\n\n...\n\n" + last;
+		return combined.length() <= maxChars ? combined : combined.substring(0, maxChars);
 	}
 
 	private List<GeneratedQuestion> executeBatchedGeneration(
@@ -232,6 +332,17 @@ public class QuizGenerationService {
 			List<String> existingQuestionTexts,
 			BatchInvokerFactory invokerFactory) {
 		LocalDate reservationDate = rateLimitService.checkAndReserve(userId);
+		return executeBatchedGenerationWithReservation(
+				userId, reservationDate, totalQuestions, existingQuestionTexts, invokerFactory, true);
+	}
+
+	private List<GeneratedQuestion> executeBatchedGenerationWithReservation(
+			UUID userId,
+			LocalDate reservationDate,
+			int totalQuestions,
+			List<String> existingQuestionTexts,
+			BatchInvokerFactory invokerFactory,
+			boolean releaseOnFailure) {
 		List<Integer> batchSizes = planBatches(totalQuestions);
 		Set<String> seenNormalized = new HashSet<>();
 		List<String> avoidList = new ArrayList<>();
@@ -245,6 +356,7 @@ public class QuizGenerationService {
 		}
 
 		List<GeneratedQuestion> accumulated = new ArrayList<>();
+		Set<String> coveredChapters = new LinkedHashSet<>();
 		for (int batchIndex = 0; batchIndex < batchSizes.size(); batchIndex++) {
 			if (batchIndex > 0 && batchDelayMs > 0) {
 				try {
@@ -256,33 +368,56 @@ public class QuizGenerationService {
 				}
 			}
 			int batchSize = batchSizes.get(batchIndex);
-			BatchInvoker invoker = invokerFactory.create(batchSize, List.copyOf(avoidList));
+			BatchInvoker invoker = invokerFactory.create(
+					batchIndex, batchSizes.size(), batchSize, List.copyOf(avoidList), List.copyOf(coveredChapters));
 			List<GeneratedQuestion> batchQuestions = null;
 			AIResponseValidationException lastError = null;
+			boolean stopAfterBatch = false;
+			int minAcceptable = batchSize >= 10 ? (batchSize * 4) / 5 : 1;
 			try {
 				for (int attempt = 0; attempt < 2; attempt++) {
 					try {
 						String output = invoker.invoke(attempt);
-						batchQuestions = responseValidator.validateAndDeduplicate(
-								responseParser.parse(output), batchSize, seenNormalized);
-						break;
+						AIResponseParser.ParseResult parsed = responseParser.parseWithStatus(output);
+						List<GeneratedQuestion> candidate = responseValidator.validateAndDeduplicate(
+								parsed.questions(), batchSize, seenNormalized);
+						if (batchQuestions == null || candidate.size() > batchQuestions.size()) {
+							batchQuestions = candidate;
+						}
+						boolean severelyTruncated = parsed.recovered() && batchQuestions.size() < minAcceptable;
+						if (!severelyTruncated) {
+							break;
+						}
+						logger.warn("Batch {}/{} attempt {} was truncated ({}/{} valid questions); retrying",
+								batchIndex + 1, batchSizes.size(), attempt + 1, batchQuestions.size(), batchSize);
 					} catch (AIResponseValidationException exception) {
+						logger.warn("Batch {}/{} attempt {} validation failed: {}",
+								batchIndex + 1, batchSizes.size(), attempt + 1, exception.getMessage());
 						lastError = exception;
 					}
 				}
 			} catch (RuntimeException exception) {
-				if (accumulated.isEmpty()) {
-					rateLimitService.releaseOnFailure(userId, reservationDate);
+				if (batchQuestions != null && !batchQuestions.isEmpty()) {
+					logger.warn("Batch {}/{} retry failed ({}); keeping {} partial valid questions from previous attempt",
+							batchIndex + 1, batchSizes.size(), exception.getMessage(), batchQuestions.size());
+					stopAfterBatch = true;
+				} else if (accumulated.isEmpty()) {
+					if (releaseOnFailure) {
+						rateLimitService.releaseOnFailure(userId, reservationDate);
+					}
 					throw exception;
+				} else {
+					logger.warn("Batch {} of {} failed after {} valid questions; returning partial preview: {}",
+							batchIndex + 1, batchSizes.size(), accumulated.size(), exception.getMessage());
+					break;
 				}
-				logger.warn("Batch {} of {} failed after {} valid questions; returning partial preview: {}",
-						batchIndex + 1, batchSizes.size(), accumulated.size(), exception.getMessage());
-				break;
 			}
 
 			if (batchQuestions == null) {
 				if (accumulated.isEmpty()) {
-					rateLimitService.releaseOnFailure(userId, reservationDate);
+					if (releaseOnFailure) {
+						rateLimitService.releaseOnFailure(userId, reservationDate);
+					}
 					throw new InvalidAIResponseException(
 							lastError == null ? "Kết quả AI không hợp lệ" : lastError.getMessage());
 				}
@@ -298,14 +433,31 @@ public class QuizGenerationService {
 				accumulated.add(question);
 				seenNormalized.add(AIResponseValidator.normalizeQuestionText(question.questionText()));
 				avoidList.add(question.questionText());
+				if (question.sourceReference() != null && !question.sourceReference().isBlank()) {
+					coveredChapters.add(extractChapterLabel(question.sourceReference()));
+				}
+			}
+			if (stopAfterBatch) {
+				break;
 			}
 		}
 
 		if (accumulated.isEmpty()) {
-			rateLimitService.releaseOnFailure(userId, reservationDate);
+			if (releaseOnFailure) {
+				rateLimitService.releaseOnFailure(userId, reservationDate);
+			}
 			throw new InvalidAIResponseException("Kết quả AI không hợp lệ");
 		}
-		return List.copyOf(accumulated);
+		return AIResponseValidator.rebalanceAnswerDistribution(List.copyOf(accumulated));
+	}
+
+	static String extractChapterLabel(String sourceReference) {
+		String trimmed = sourceReference.strip();
+		Matcher matcher = CHAPTER_PREFIX_PATTERN.matcher(trimmed);
+		if (matcher.find()) {
+			return matcher.group(1).replaceAll("\\s+", " ");
+		}
+		return trimmed;
 	}
 
 	private TargetQuiz findOwnedActiveQuiz(UUID userId, UUID quizId) {
@@ -323,7 +475,12 @@ public class QuizGenerationService {
 
 	@FunctionalInterface
 	private interface BatchInvokerFactory {
-		BatchInvoker create(int batchSize, List<String> avoidQuestions);
+		BatchInvoker create(
+				int batchIndex,
+				int totalBatches,
+				int batchSize,
+				List<String> avoidQuestions,
+				List<String> avoidChapters);
 	}
 
 	@FunctionalInterface

@@ -36,5 +36,7 @@ app:
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     timeout: ${GEMINI_TIMEOUT:PT90S}
     batch-delay-ms: ${GEMINI_BATCH_DELAY_MS:2000}
+    max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:0}
+    fallback-models: ${GEMINI_FALLBACK_MODELS:}
   storage:
     upload-dir: ${UPLOAD_DIR:../storage/uploads}

@@ -8,5 +8,5 @@ import java.util.UUID;
 
 public record ConfirmAppendQuestionsRequest(
 		@NotNull UUID previewId,
-		@NotEmpty @Valid List<GeneratedQuestion> questions) {
+		@NotEmpty List<@Valid GeneratedQuestion> questions) {
 }

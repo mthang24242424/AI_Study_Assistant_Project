@@ -161,4 +161,4 @@ Không commit `.env`, `storage/uploads/*`, backup, `target/`, `node_modules/` ho
   - Tự động chia 2 đợt phía Backend cho đề từ 26–60 câu (nghỉ ngắn 2 giây giữa 2 đợt, truyền danh sách câu đã sinh để tránh lặp ý, lọc trùng mềm, gộp thành 1 bản xem trước duy nhất và chỉ tính 1 lượt rate limit — tối ưu cho Gemini API Free Tier).
   - Nâng giới hạn văn bản nguồn (dán tay / TXT) từ `15.000` lên **`60.000` ký tự**.
   - Thêm nút **“Sinh thêm câu (AI)”** ngay trên trang Chi tiết bộ đề để nối thêm câu hỏi vào đề đã có (tối đa **300 câu/bộ đề**, phục vụ làm đề cương ôn tập) với xem trước & chỉnh sửa trước khi lưu.
-  - Nâng `GEMINI_TIMEOUT` mặc định từ `PT45S` lên **`PT90S`** và cấu hình `maxOutputTokens=32768` để tránh cắt cụt JSON với bộ đề dài.
+  - Nâng `GEMINI_TIMEOUT` mặc định từ `PT45S` lên **`PT90S`**; bỏ ép cứng `maxOutputTokens` (cấu hình tùy chọn qua `GEMINI_MAX_OUTPUT_TOKENS`), thêm tự động retry lỗi HTTP 5xx từ Gemini và fallback từ PDF File API sang văn bản đã trích xuất khi File API gặp lỗi.

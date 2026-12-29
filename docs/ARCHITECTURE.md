@@ -496,7 +496,8 @@ Cách lưu preview (Database hoặc bộ nhớ tạm có thời hạn) là quy�
 
 - Áp dụng giới hạn số lần gọi theo BR-02 của SRS (đề 26–60 câu chia 2 đợt vẫn chỉ tính 1 lượt đặt chỗ).
 - Không gọi AI nếu văn bản trích xuất không thỏa BR-01 (150–60.000 ký tự).
-- Có timeout cho request ra ngoài (`GEMINI_TIMEOUT`, mặc định `PT90S`) và cấu hình `maxOutputTokens=32768` để tránh cắt cụt JSON ở batch lớn (25–30 câu).
+- Có timeout cho request ra ngoài (`GEMINI_TIMEOUT`, mặc định `PT90S`). Không ép cứng `maxOutputTokens` mặc định (dùng trần gốc của model; cấu hình tùy chọn qua `GEMINI_MAX_OUTPUT_TOKENS`) để tránh HTTP 400 trên các model giới hạn 8K/16K output tokens. Tự động retry tối đa 3 lần khi gặp lỗi tạm thời HTTP 5xx từ Gemini và ghi log chi tiết lỗi HTTP.
+- Với tài liệu PDF, nếu Gemini File API trả lỗi (không phải `429`), Backend tự xóa cache `GeminiFileService` và fallback sang nội dung văn bản đã trích xuất (`study_documents.extracted_content`, cắt cân đối tối đa 60.000 ký tự) trong cùng một lượt đặt chỗ rate limit.
 - Lọc trùng câu hỏi nhẹ nhàng qua `AIResponseValidator.validateAndDeduplicate` khi gom đợt; nếu đợt 2 thất bại sau khi đợt 1 đã có câu hợp lệ, giữ lại kết quả đợt 1 trả về preview thay vì hủy toàn bộ và lãng phí quota Free Tier.
 - Xử lý các trường hợp API Key sai, hết quota, lỗi mạng, timeout và response không hợp lệ.
 - Không trả API Key hoặc thông tin bí mật trong thông báo lỗi.

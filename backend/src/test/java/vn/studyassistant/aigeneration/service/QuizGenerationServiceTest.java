@@ -225,6 +225,164 @@ class QuizGenerationServiceTest {
 		verify(previewService, never()).create(any(), any(), any(), anyList());
 	}
 
+	@Test
+	void fallsBackToExtractedTextAndEvictsPdfCacheWhenFileApiFails() throws Exception {
+		var documentRepository = mock(vn.studyassistant.document.repository.StudyDocumentRepository.class);
+		var fileStorage = mock(vn.studyassistant.document.service.FileStorageService.class);
+		var geminiFileService = mock(GeminiFileService.class);
+		var pdfService = new QuizGenerationService(
+				rateLimit, promptBuilder, client, new AIResponseParser(new ObjectMapper()),
+				new AIResponseValidator(), previewService, subjectRepository,
+				documentRepository, fileStorage, geminiFileService, jdbcTemplate, 0L);
+
+		UUID subjectId = UUID.randomUUID();
+		UUID documentId = UUID.randomUUID();
+		String extracted = "Nội dung sinh học lớp 10 về tế bào nhân sơ và nhân thực. ".repeat(6);
+		var document = new vn.studyassistant.document.entity.StudyDocument(
+				subjectId, userId, "SGK Sinh học 10", "sgk.pdf", "PDF", "sgk.pdf", 1024L, extracted);
+		LocalDate reservationDate = LocalDate.of(2026, 12, 28);
+
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(subjectId, userId))
+				.thenReturn(Optional.of(new Subject(userId, "Sinh học 10", null)));
+		when(geminiFileService.isConfigured()).thenReturn(true);
+		when(documentRepository.findByIdAndUserId(documentId, userId)).thenReturn(Optional.of(document));
+		when(fileStorage.read("sgk.pdf")).thenReturn(new byte[] { 1, 2, 3 });
+		when(geminiFileService.getOrUploadPdf(any(), eq("sgk.pdf"), any()))
+				.thenReturn(new GeminiFileService.CachedFile("https://files/abc", "application/pdf", "files/abc", Instant.now().plusSeconds(3600)));
+		when(rateLimit.checkAndReserve(userId)).thenReturn(reservationDate);
+		when(client.generateFromFile(any(), any(), any(), any()))
+				.thenThrow(new GeminiException(HttpStatus.BAD_GATEWAY, "HTTP 400"));
+		when(client.generate(any())).thenReturn(jsonOf("Câu fallback từ văn bản?"));
+		when(previewService.create(eq(userId), eq(subjectId), eq("HARD"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		pdfService.generate(userId, new GenerateQuizRequest(
+				subjectId, null, 10, GenerateQuizRequest.Difficulty.HARD, documentId, null));
+
+		verify(rateLimit, times(1)).checkAndReserve(userId);
+		verify(rateLimit, never()).releaseOnFailure(userId, reservationDate);
+		verify(geminiFileService).evict(document.getId());
+		verify(client).generate(any());
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(subjectId), eq("HARD"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue().stream().map(q -> q.questionText()).toList())
+				.containsExactly("Câu fallback từ văn bản?");
+	}
+
+	@Test
+	void splitsLongTextBetweenTwoBatchesAndIncludesDifficultyReminderInUserContent() {
+		String firstHalf = "NOI_DUNG_NUA_DAU_CHUONG_1_DEN_3. ".repeat(80);
+		String secondHalf = "NOI_DUNG_NUA_SAU_CHUONG_4_DEN_7. ".repeat(80);
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), firstHalf + "\n" + secondHalf, 40, GenerateQuizRequest.Difficulty.HARD);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Sinh học 10", null)));
+		when(client.generate(any())).thenReturn(jsonOf("Câu đợt 1?"), jsonOf("Câu đợt 2?"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("HARD"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		service.generate(userId, request);
+
+		ArgumentCaptor<PromptBuilder.Prompt> promptCaptor = ArgumentCaptor.forClass(PromptBuilder.Prompt.class);
+		verify(client, times(2)).generate(promptCaptor.capture());
+		assertThat(promptCaptor.getAllValues().get(0).userContent())
+				.contains("YÊU CẦU ĐỘ KHÓ (HARD", "NOI_DUNG_NUA_DAU_CHUONG_1_DEN_3");
+		assertThat(promptCaptor.getAllValues().get(1).userContent())
+				.contains("YÊU CẦU ĐỘ KHÓ (HARD", "NOI_DUNG_NUA_SAU_CHUONG_4_DEN_7");
+	}
+
+	@Test
+	void passesCoveredBatch1ChaptersAsExcludedToPdfBatch2() throws Exception {
+		var documentRepository = mock(vn.studyassistant.document.repository.StudyDocumentRepository.class);
+		var fileStorage = mock(vn.studyassistant.document.service.FileStorageService.class);
+		var geminiFileService = mock(GeminiFileService.class);
+		var pdfService = new QuizGenerationService(
+				rateLimit, promptBuilder, client, new AIResponseParser(new ObjectMapper()),
+				new AIResponseValidator(), previewService, subjectRepository,
+				documentRepository, fileStorage, geminiFileService, jdbcTemplate, 0L);
+
+		UUID subjectId = UUID.randomUUID();
+		UUID documentId = UUID.randomUUID();
+		var document = new vn.studyassistant.document.entity.StudyDocument(
+				subjectId, userId, "SGK Sinh học 10", "sgk.pdf", "PDF", "sgk.pdf", 1024L, "Nội dung ngắn");
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(subjectId, userId))
+				.thenReturn(Optional.of(new Subject(userId, "Sinh học 10", null)));
+		when(geminiFileService.isConfigured()).thenReturn(true);
+		when(documentRepository.findByIdAndUserId(documentId, userId)).thenReturn(Optional.of(document));
+		when(fileStorage.read("sgk.pdf")).thenReturn(new byte[] { 1, 2, 3 });
+		when(geminiFileService.getOrUploadPdf(any(), eq("sgk.pdf"), any()))
+				.thenReturn(new GeminiFileService.CachedFile("https://files/abc", "application/pdf", "files/abc", Instant.now().plusSeconds(3600)));
+		when(rateLimit.checkAndReserve(userId)).thenReturn(LocalDate.of(2026, 12, 28));
+		String batch1 = "{\"questions\":[{\"question_text\":\"Q1?\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"explanation\":\"Vì A\",\"correct_answer\":\"A\",\"source_reference\":\"Chương 1: Thành phần hóa học\"},{\"question_text\":\"Q2?\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"explanation\":\"Vì B\",\"correct_answer\":\"B\",\"source_reference\":\"Chương 4: Chuyển hóa năng lượng\"}]}";
+		String batch2 = "{\"questions\":[{\"question_text\":\"Q3?\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"explanation\":\"Vì C\",\"correct_answer\":\"C\",\"source_reference\":\"Chương 6: Sinh học vi sinh vật\"}]}";
+		when(client.generateFromFile(any(), any(), any(), any())).thenReturn(batch1, batch2);
+		when(previewService.create(eq(userId), eq(subjectId), eq("HARD"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		pdfService.generate(userId, new GenerateQuizRequest(
+				subjectId, null, 40, GenerateQuizRequest.Difficulty.HARD, documentId, null));
+
+		ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
+		verify(client, times(2)).generateFromFile(any(), userPromptCaptor.capture(), eq("https://files/abc"), eq("application/pdf"));
+		assertThat(userPromptCaptor.getAllValues().get(0)).contains("NỬA ĐẦU");
+		assertThat(userPromptCaptor.getAllValues().get(1))
+				.contains("CÁC CHƯƠNG ĐÃ KHAI THÁC Ở ĐỢT 1", "Chương 1", "Chương 4");
+	}
+
+	@Test
+	void retriesSeverelyTruncatedBatchAndKeepsLargerValidResult() {
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), "x".repeat(200), 20, GenerateQuizRequest.Difficulty.HARD);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Sinh học 10", null)));
+		String truncated = "{\"questions\":[{\"question_text\":\"Q1?\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"explanation\":\"Vì A\",\"correct_answer\":\"A\",\"source_reference\":\"\"},{\"question_text\":\"Q2";
+		when(client.generate(any())).thenReturn(truncated, jsonOf("Q1?", "Q2?", "Q3?"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("HARD"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		service.generate(userId, request);
+
+		verify(client, times(2)).generate(any());
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(request.subjectId()), eq("HARD"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue()).hasSize(3);
+	}
+
+	@Test
+	void keepsPartialValidQuestionsWhenTruncatedBatchRetryThrows() {
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), "x".repeat(200), 20, GenerateQuizRequest.Difficulty.HARD);
+		LocalDate reservationDate = LocalDate.of(2026, 12, 28);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Sinh học 10", null)));
+		when(rateLimit.checkAndReserve(userId)).thenReturn(reservationDate);
+		String truncated = "{\"questions\":[{\"question_text\":\"Giữ lại Q1?\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"explanation\":\"Vì A\",\"correct_answer\":\"A\",\"source_reference\":\"\"},{\"question_text\":\"Q2 cut";
+		when(client.generate(any()))
+				.thenReturn(truncated)
+				.thenThrow(new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Overloaded"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("HARD"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		service.generate(userId, request);
+
+		verify(rateLimit, never()).releaseOnFailure(userId, reservationDate);
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(request.subjectId()), eq("HARD"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue().stream().map(GeneratedQuestion::questionText).toList())
+				.containsExactly("Giữ lại Q1?");
+	}
+
+	@Test
+	void extractsChapterLabelFromLessonSourceReference() {
+		assertThat(QuizGenerationService.extractChapterLabel("Chương 1 - Bài 3")).isEqualTo("Chương 1");
+		assertThat(QuizGenerationService.extractChapterLabel("Chương 5: Chu kì tế bào - Bài 16")).isEqualTo("Chương 5");
+		assertThat(QuizGenerationService.extractChapterLabel("Chapter IV - Section 2")).isEqualTo("Chapter IV");
+		assertThat(QuizGenerationService.extractChapterLabel("Chuyên đề nâng cao")).isEqualTo("Chuyên đề nâng cao");
+	}
+
 	private GenerateQuizRequest request(String text) {
 		return new GenerateQuizRequest(UUID.randomUUID(), text, 5, GenerateQuizRequest.Difficulty.EASY);
 	}

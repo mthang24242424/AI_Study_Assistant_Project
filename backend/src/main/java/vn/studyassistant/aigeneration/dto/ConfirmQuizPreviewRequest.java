@@ -13,5 +13,5 @@ public record ConfirmQuizPreviewRequest(
 		@NotNull UUID previewId,
 		@NotBlank @Size(max = 200) String title,
 		@NotNull GenerateQuizRequest.Difficulty difficulty,
-		@NotEmpty @Valid List<GeneratedQuestion> questions) {
+		@NotEmpty List<@Valid GeneratedQuestion> questions) {
 }
