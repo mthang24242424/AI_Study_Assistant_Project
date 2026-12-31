@@ -1,3 +1,5 @@
+import type { QuestionFigure } from "@/types/figure";
+
 export type QuizDifficulty = "EASY" | "MEDIUM" | "HARD";
 
 export interface QuizSummary {
@@ -28,6 +30,7 @@ export interface QuizQuestion {
   explanation: string;
   source_reference: string | null;
   order_index: number;
+  figure?: QuestionFigure | null;
 }
 
 export interface QuizDetail extends QuizSummary {
@@ -72,6 +75,7 @@ export interface PdfExportQuestionOverride {
   explanation: string;
   sourceReference: string | null;
   align?: PdfHeaderAlign;
+  figure?: QuestionFigure | null;
 }
 
 export interface PdfExportPayload {

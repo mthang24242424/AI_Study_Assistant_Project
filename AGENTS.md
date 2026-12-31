@@ -23,7 +23,8 @@ sinh đề quiz tự động, làm bài, xem kết quả/phân tích và xuất 
 │   └── src/main/java/vn/studyassistant/
 │       ├── auth/          Đăng ký/đăng nhập, JWT cookie, CSRF
 │       ├── subject/       Môn học (soft-delete)
-│       ├── document/      Upload & trích xuất nội dung PDF/TXT
+│       ├── document/      Upload & trích xuất nội dung PDF/TXT/Ảnh (stream ≤50 MB), resolver Local/Drive
+│       ├── googledrive/   Tích hợp Google Drive OAuth 2 chiều (AES-256-GCM token, Picker, upload/import)
 │       ├── aigeneration/  Gọi Gemini API, validate, preview tạm
 │       ├── quiz/          Quizzes (soft-delete)
 │       ├── attempt/       Lượt làm bài + chấm điểm
@@ -55,7 +56,8 @@ sinh đề quiz tự động, làm bài, xem kết quả/phân tích và xuất 
 - **ID:** UUID cho mọi entity
 - **Soft delete:** `deleted_at TIMESTAMPTZ` trên `subjects` và `quizzes`; không
   xóa vật lý
-- **File type:** chỉ chấp nhận `PDF` và `TXT` (uppercase trong DB)
+- **File type:** chấp nhận `PDF`, `TXT`, `PNG`, `JPG`, `WEBP` (uppercase trong DB; tối đa 50 MB/tệp, 20 tệp/đợt upload)
+- **Storage provider:** `LOCAL | GOOGLE_DRIVE` (mặc định `LOCAL`; xóa tài liệu Drive chỉ gỡ metadata trong app, giữ tệp gốc trên Drive)
 - **Độ khó quiz:** `EASY | MEDIUM | HARD` (uppercase)
 - **Frontend:** TypeScript strict, format bằng Prettier, lint bằng oxlint
 - **State:** React Context + useState; không dùng Redux/Zustand
@@ -123,8 +125,9 @@ npm run build
 | Schema DB (Flyway V1) — users, subjects, documents, quizzes, questions, attempts, review_snapshots, ai_previews | ✅ Xong |
 | Auth (đăng ký / đăng nhập / JWT cookie / CSRF, bảo vệ route, hồ sơ, đăng xuất) | ✅ Hoàn thiện frontend và backend; bootstrap `/me`, CSRF cookie/header, báo lỗi form và cập nhật họ tên |
 | Subject CRUD (soft-delete) | ✅ CRUD API và frontend tìm kiếm/tạo/sửa/xóa; ownership theo user hiện tại; soft delete Subject/Quiz cùng transaction, giữ Attempt/snapshot |
-| Document upload & trích xuất PDF/TXT | ✅ Lưu file UUID trong `UPLOAD_DIR`, giới hạn 10 MB, kiểm tra MIME/nội dung/đuôi file, PDFBox + UTF-8, API ownership; trang chi tiết môn học có upload/xem/xóa và kiểm thử |
-| AI generation — Gemini API, prompt tách biệt, kiểm tra 150–60.000 ký tự, rate limit, parse/validate JSON, retry một lần, auto-batching 2 đợt cho 26–60 câu và preview có ownership/expiry | ✅ Backend lưu/xác nhận preview trong PostgreSQL (`targetQuizId` trong JSONB cho luồng nối câu); `GEMINI_TIMEOUT=PT90S`, bỏ ép cứng `maxOutputTokens` (cấu hình tùy chọn `GEMINI_MAX_OUTPUT_TOKENS`), retry HTTP 5xx, fallback PDF File API → text trích xuất, lọc trùng mềm giữa các đợt; frontend chọn nhanh 5–60 câu hoặc nhập tay, xem và sửa câu hỏi trước khi lưu |
+| Document upload & trích xuất PDF/TXT/Ảnh | ✅ Flyway V3; stream temp file ≤50 MB/tệp, tối đa 20 tệp/đợt, magic-byte validation (`PDF`, `TXT`, `PNG`, `JPG`, `WEBP`), dán ảnh `Ctrl+V`, trình xem ảnh zoom, resolver thống nhất `LOCAL`/`GOOGLE_DRIVE` |
+| Google Drive 2 chiều | ✅ Module `googledrive` (OAuth 2.0 `drive.file`, token mã hóa AES-256-GCM, state HMAC single-use, upload resumable lên Drive, duyệt/Google Picker & import ≤20 tệp, stream đọc cho preview/AI); UI trong Tài liệu, Tạo đề AI và Cài đặt |
+| AI generation — Gemini API, prompt tách biệt, kiểm tra 150–60.000 ký tự, rate limit, parse/validate JSON, retry một lần, auto-batching 2 đợt cho 26–60 câu và preview có ownership/expiry | ✅ Backend hỗ trợ đa phương thức & nhiều tệp (≤20 PDF/Ảnh/TXT qua `GeminiFileService` streaming + `GeminiClient.generateFromFiles`), nhận diện môn học từ ảnh, hỏi đáp kèm ảnh dán `Ctrl+V` trong khung chat |
 | Quiz/Question management | ✅ API danh sách phân trang, chi tiết owner, cập nhật metadata, xóa mềm bảo toàn snapshot, thống kê, sao chép bộ đề và sinh thêm/nối câu hỏi AI (tối đa 300 câu/bộ đề); owner sửa/xóa câu hỏi, chặn xóa câu cuối; frontend danh sách/lọc môn/chi tiết/sửa/xóa/sao chép/sinh thêm câu AI |
 | Attempt — làm bài, kết quả & lịch sử | ✅ Backend snapshot, deadline 60 giây/câu, khôi phục, TIMEOUT/nộp idempotent, API kết quả chi tiết và lịch sử phân trang/lọc; frontend `/exam/:attemptId`, `/attempts/:id/result` và `/attempts` |
 | Review snapshot (ôn tập câu sai) | ✅ Tạo lượt WRONG_ANSWER_REVIEW từ câu sai của snapshot nguồn, answer snapshot mới độc lập với Question gốc; frontend kết quả có nút bắt đầu ôn và điều hướng làm bài |

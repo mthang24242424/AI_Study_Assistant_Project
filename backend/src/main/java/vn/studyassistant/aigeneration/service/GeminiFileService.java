@@ -1,5 +1,8 @@
 package vn.studyassistant.aigeneration.service;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,7 +29,12 @@ public class GeminiFileService {
 	private static final Logger logger = LoggerFactory.getLogger(GeminiFileService.class);
 	private static final Duration EXPIRY_BUFFER = Duration.ofMinutes(5);
 	private static final Duration DEFAULT_TTL = Duration.ofHours(47);
-	private static final int MAX_POLL_ATTEMPTS = 10;
+	private static final int MAX_POLL_ATTEMPTS = 30;
+
+	@FunctionalInterface
+	public interface InputStreamSupplier {
+		InputStream open() throws IOException;
+	}
 
 	public record CachedFile(String uri, String mimeType, String name, Instant expiresAt) {
 		boolean isUsable(Instant now) {
@@ -41,6 +49,7 @@ public class GeminiFileService {
 	private final String uploadStartUrl;
 	private final Clock clock;
 	private final ConcurrentHashMap<UUID, CachedFile> cache = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, CachedFile> sliceCache = new ConcurrentHashMap<>();
 
 	@Autowired
 	public GeminiFileService(
@@ -77,37 +86,85 @@ public class GeminiFileService {
 	}
 
 	public CachedFile getOrUploadPdf(UUID documentId, String displayName, byte[] pdfBytes) {
+		return getOrUploadFile(
+				documentId,
+				displayName,
+				"application/pdf",
+				pdfBytes.length,
+				() -> new ByteArrayInputStream(pdfBytes));
+	}
+
+	public CachedFile getOrUploadFile(
+			UUID documentId,
+			String displayName,
+			String mimeType,
+			long contentLength,
+			InputStreamSupplier streamSupplier) {
 		if (!isConfigured()) {
 			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ AI chưa được cấu hình");
 		}
 		Instant now = clock.instant();
-		CachedFile existing = cache.get(documentId);
+		CachedFile existing = documentId == null ? null : cache.get(documentId);
 		if (existing != null && existing.isUsable(now)) {
 			return existing;
 		}
-		CachedFile uploaded = uploadResumable(displayName, "application/pdf", pdfBytes);
-		cache.put(documentId, uploaded);
+		String normalizedMime = (mimeType == null || mimeType.isBlank()) ? "application/octet-stream" : mimeType;
+		CachedFile uploaded = uploadResumable(displayName, normalizedMime, contentLength, streamSupplier);
+		if (documentId != null) {
+			cache.put(documentId, uploaded);
+		}
+		return uploaded;
+	}
+
+	public CachedFile getOrUploadSlicedPdf(String cacheKey, String displayName, byte[] pdfBytes) {
+		if (!isConfigured()) {
+			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Dịch vụ AI chưa được cấu hình");
+		}
+		Instant now = clock.instant();
+		CachedFile existing = cacheKey == null ? null : sliceCache.get(cacheKey);
+		if (existing != null && existing.isUsable(now)) {
+			return existing;
+		}
+		CachedFile uploaded = uploadResumable(
+				displayName,
+				"application/pdf",
+				pdfBytes.length,
+				() -> new ByteArrayInputStream(pdfBytes));
+		if (cacheKey != null) {
+			sliceCache.put(cacheKey, uploaded);
+		}
 		return uploaded;
 	}
 
 	public void evict(UUID documentId) {
-		cache.remove(documentId);
+		if (documentId != null) {
+			cache.remove(documentId);
+			String prefix = documentId + ":";
+			sliceCache.keySet().removeIf(key -> key.startsWith(prefix));
+		}
 	}
 
-	private CachedFile uploadResumable(String displayName, String mimeType, byte[] bytes) {
+	private CachedFile uploadResumable(
+			String displayName,
+			String mimeType,
+			long contentLength,
+			InputStreamSupplier streamSupplier) {
 		try {
-			String safeName = displayName == null || displayName.isBlank() ? "document.pdf" : displayName.trim();
+			String safeName = displayName == null || displayName.isBlank() ? "document" : displayName.trim();
 			String metadataJson = objectMapper.writeValueAsString(
 					java.util.Map.of("file", java.util.Map.of("display_name", safeName)));
 
-			HttpRequest startRequest = HttpRequest.newBuilder(URI.create(uploadStartUrl))
+			HttpRequest.Builder startBuilder = HttpRequest.newBuilder(URI.create(uploadStartUrl))
 					.timeout(Duration.ofSeconds(30))
 					.header("x-goog-api-key", apiKey)
 					.header("X-Goog-Upload-Protocol", "resumable")
 					.header("X-Goog-Upload-Command", "start")
-					.header("X-Goog-Upload-Header-Content-Length", String.valueOf(bytes.length))
 					.header("X-Goog-Upload-Header-Content-Type", mimeType)
-					.header("Content-Type", "application/json")
+					.header("Content-Type", "application/json");
+			if (contentLength > 0) {
+				startBuilder.header("X-Goog-Upload-Header-Content-Length", String.valueOf(contentLength));
+			}
+			HttpRequest startRequest = startBuilder
 					.POST(HttpRequest.BodyPublishers.ofString(metadataJson))
 					.build();
 
@@ -115,7 +172,7 @@ public class GeminiFileService {
 			if (startResponse.statusCode() < 200 || startResponse.statusCode() >= 300) {
 				logger.warn("Gemini File API start HTTP {}: {}", startResponse.statusCode(), startResponse.body());
 				throw new GeminiException(HttpStatus.BAD_GATEWAY,
-						"Không thể khởi tạo tải tệp PDF lên Gemini (HTTP " + startResponse.statusCode() + ").");
+						"Không thể khởi tạo tải tệp lên Gemini (HTTP " + startResponse.statusCode() + ").");
 			}
 
 			String uploadUrl = startResponse.headers().firstValue("x-goog-upload-url")
@@ -123,18 +180,24 @@ public class GeminiFileService {
 							"Gemini File API không trả về đường dẫn tải lên."));
 
 			HttpRequest uploadRequest = HttpRequest.newBuilder(URI.create(uploadUrl))
-					.timeout(Duration.ofSeconds(90))
+					.timeout(Duration.ofMinutes(3))
 					.header("X-Goog-Upload-Offset", "0")
 					.header("X-Goog-Upload-Command", "upload, finalize")
 					.header("Content-Type", mimeType)
-					.POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
+					.POST(HttpRequest.BodyPublishers.ofInputStream(() -> {
+						try {
+							return streamSupplier.open();
+						} catch (IOException exception) {
+							throw new java.io.UncheckedIOException(exception);
+						}
+					}))
 					.build();
 
 			HttpResponse<String> uploadResponse = httpClient.send(uploadRequest, HttpResponse.BodyHandlers.ofString());
 			if (uploadResponse.statusCode() < 200 || uploadResponse.statusCode() >= 300) {
 				logger.warn("Gemini File API upload HTTP {}: {}", uploadResponse.statusCode(), uploadResponse.body());
 				throw new GeminiException(HttpStatus.BAD_GATEWAY,
-						"Không thể tải tệp PDF lên Gemini (HTTP " + uploadResponse.statusCode() + ").");
+						"Không thể tải tệp lên Gemini (HTTP " + uploadResponse.statusCode() + ").");
 			}
 
 			JsonNode fileNode = objectMapper.readTree(uploadResponse.body()).path("file");
@@ -151,8 +214,12 @@ public class GeminiFileService {
 			if ("PROCESSING".equalsIgnoreCase(state) && !name.isBlank()) {
 				state = waitForActive(name);
 			}
+			if ("PROCESSING".equalsIgnoreCase(state)) {
+				throw new GeminiException(HttpStatus.GATEWAY_TIMEOUT,
+						"Gemini mất quá nhiều thời gian xử lý tệp này.");
+			}
 			if ("FAILED".equalsIgnoreCase(state)) {
-				throw new GeminiException(HttpStatus.BAD_GATEWAY, "Gemini không thể xử lý tệp PDF này.");
+				throw new GeminiException(HttpStatus.BAD_GATEWAY, "Gemini không thể xử lý tệp này.");
 			}
 
 			Instant expiresAt = parseExpiration(expirationRaw);
@@ -161,10 +228,10 @@ public class GeminiFileService {
 			throw exception;
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
-			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Quá trình tải tệp PDF lên AI bị gián đoạn.");
+			throw new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Quá trình tải tệp lên AI bị gián đoạn.");
 		} catch (Exception exception) {
 			logger.warn("Gemini File API error: {}", exception.getMessage());
-			throw new GeminiException(HttpStatus.BAD_GATEWAY, "Không thể tải tệp PDF lên dịch vụ AI.");
+			throw new GeminiException(HttpStatus.BAD_GATEWAY, "Không thể tải tệp lên dịch vụ AI.");
 		}
 	}
 

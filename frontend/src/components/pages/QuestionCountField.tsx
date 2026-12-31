@@ -67,10 +67,10 @@ export function QuestionCountField({
           onChange(parseQuestionCount(event.target.value, max));
         }}
       />
-      {value > SINGLE_BATCH_THRESHOLD && (
+      {value > 10 && (
         <p className="text-xs font-normal text-muted-foreground">
-          Đề trên {SINGLE_BATCH_THRESHOLD} câu sẽ tự động sinh theo 2 đợt và gộp thành 1 bộ đề duy
-          nhất (khoảng 30–70 giây).
+          Đề trên 10 câu sẽ tự động chia thành nhiều đợt xử lý song song và hiển thị tiến trình trực
+          tiếp trên màn hình.
         </p>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -16,25 +16,10 @@ interface FloatingAction {
   left: number;
 }
 
-interface PdfJsDocument {
-  numPages: number;
-  getPage: (pageNumber: number) => Promise<PdfJsPage>;
-  destroy: () => Promise<void>;
-}
-
-interface PdfJsViewport {
-  width: number;
-  height: number;
-}
-
-interface PdfJsPage {
-  getViewport: (params: { scale: number }) => PdfJsViewport;
-  render: (params: {
-    canvasContext: CanvasRenderingContext2D;
-    viewport: PdfJsViewport;
-  }) => { promise: Promise<void>; cancel: () => void };
-  getTextContent: () => Promise<unknown>;
-}
+type PdfJsModule = typeof import("pdfjs-dist");
+type PdfJsDocument = Awaited<ReturnType<PdfJsModule["getDocument"]>["promise"]>;
+type PdfJsLoadingTask = ReturnType<PdfJsModule["getDocument"]>;
+type PdfJsTextLayer = InstanceType<PdfJsModule["TextLayer"]>;
 
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.2;
@@ -100,7 +85,7 @@ export function PdfSelectionViewer({
 
   useEffect(() => {
     let cancelled = false;
-    let loadedDoc: PdfJsDocument | null = null;
+    let loadingTask: PdfJsLoadingTask | null = null;
 
     async function loadPdf() {
       setLoadingDoc(true);
@@ -124,15 +109,14 @@ export function PdfSelectionViewer({
         if (cancelled) return;
 
         pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
-        const loadingTask = pdfjs.getDocument({ data });
-        const doc = (await loadingTask.promise) as unknown as PdfJsDocument;
+        loadingTask = pdfjs.getDocument({ data });
+        const doc = await loadingTask.promise;
 
         if (cancelled) {
-          await doc.destroy();
+          await loadingTask.destroy().catch(() => {});
           return;
         }
 
-        loadedDoc = doc;
         pdfDocRef.current = doc;
         setNumPages(doc.numPages);
       } catch (cause) {
@@ -151,8 +135,8 @@ export function PdfSelectionViewer({
     return () => {
       cancelled = true;
       pdfDocRef.current = null;
-      if (loadedDoc) {
-        void loadedDoc.destroy();
+      if (loadingTask) {
+        void loadingTask.destroy().catch(() => {});
       }
     };
   }, [fileUrl]);
@@ -163,6 +147,7 @@ export function PdfSelectionViewer({
 
     let cancelled = false;
     let renderTask: { promise: Promise<void>; cancel: () => void } | null = null;
+    let textLayer: PdfJsTextLayer | null = null;
 
     async function renderCurrentPage() {
       const canvas = canvasRef.current;
@@ -193,22 +178,28 @@ export function PdfSelectionViewer({
         pageWrapper.style.height = `${viewport.height}px`;
         context.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        renderTask = page.render({ canvasContext: context, viewport });
+        renderTask = page.render({ canvas, canvasContext: context, viewport });
         await renderTask.promise;
-        if (cancelled) return;
+        if (cancelled || !textLayerRef.current) return;
 
+        const scaleFactor = viewport.scale ?? scale;
+        const userUnit = viewport.userUnit ?? 1;
         textLayerDiv.innerHTML = "";
         textLayerDiv.style.width = `${viewport.width}px`;
         textLayerDiv.style.height = `${viewport.height}px`;
-        textLayerDiv.style.setProperty("--scale-factor", String(scale));
+        textLayerDiv.style.setProperty("--scale-factor", String(scaleFactor));
+        textLayerDiv.style.setProperty("--user-unit", String(userUnit));
+        textLayerDiv.style.setProperty("--total-scale-factor", String(scaleFactor * userUnit));
+        textLayerDiv.style.setProperty("--scale-round-x", "1px");
+        textLayerDiv.style.setProperty("--scale-round-y", "1px");
 
         const textContent = await page.getTextContent();
-        if (cancelled) return;
+        if (cancelled || !textLayerRef.current) return;
 
-        const textLayer = new pdfjs.TextLayer({
-          textContentSource: textContent as never,
+        textLayer = new pdfjs.TextLayer({
+          textContentSource: textContent,
           container: textLayerDiv,
-          viewport: viewport as never,
+          viewport,
         });
         await textLayer.render();
       } catch (cause) {
@@ -226,35 +217,52 @@ export function PdfSelectionViewer({
 
     return () => {
       cancelled = true;
-      renderTask?.cancel();
+      try {
+        renderTask?.cancel();
+      } catch {
+        // Ignore cancellation errors on unmount.
+      }
+      try {
+        textLayer?.cancel();
+      } catch {
+        // Ignore cancellation errors on unmount.
+      }
     };
   }, [numPages, pageNumber, scale]);
 
-  const handleMouseUp = useCallback(() => {
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const selection = window.getSelection();
-    const selectedText = selection?.toString().trim() ?? "";
-    if (!selection || selection.rangeCount === 0 || selectedText.length < 2) {
-      setFloatingAction(null);
-      return;
+    function handleMouseUp() {
+      const target = containerRef.current;
+      if (!target) return;
+
+      const selection = window.getSelection();
+      const selectedText = selection?.toString().trim() ?? "";
+      if (!selection || selection.rangeCount === 0 || selectedText.length < 2) {
+        setFloatingAction(null);
+        return;
+      }
+
+      const range = selection.getRangeAt(0);
+      if (!target.contains(range.commonAncestorContainer)) {
+        setFloatingAction(null);
+        return;
+      }
+
+      const rect = range.getBoundingClientRect();
+      const containerRect = target.getBoundingClientRect();
+      const top = Math.max(8, rect.top - containerRect.top + target.scrollTop - 44);
+      const left = Math.min(
+        Math.max(8, rect.left - containerRect.left + target.scrollLeft + rect.width / 2 - 48),
+        Math.max(8, target.scrollWidth - 110),
+      );
+      setFloatingAction({ text: selectedText, top, left });
     }
 
-    const range = selection.getRangeAt(0);
-    if (!container.contains(range.commonAncestorContainer)) {
-      setFloatingAction(null);
-      return;
-    }
-
-    const rect = range.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
-    const top = Math.max(8, rect.top - containerRect.top + container.scrollTop - 44);
-    const left = Math.min(
-      Math.max(8, rect.left - containerRect.left + container.scrollLeft + rect.width / 2 - 48),
-      Math.max(8, container.scrollWidth - 110),
-    );
-    setFloatingAction({ text: selectedText, top, left });
+    document.addEventListener("mouseup", handleMouseUp);
+    return () => document.removeEventListener("mouseup", handleMouseUp);
   }, []);
 
   function commitPageInput() {
@@ -346,7 +354,6 @@ export function PdfSelectionViewer({
 
       <div
         ref={containerRef}
-        onMouseUp={handleMouseUp}
         aria-label={`Xem trước tệp ${fileName}`}
         className="relative h-[60vh] overflow-auto bg-neutral-200/70 p-4 dark:bg-neutral-900"
       >
@@ -393,31 +400,6 @@ export function PdfSelectionViewer({
           </button>
         )}
       </div>
-
-      <style>{`
-        .pdf-text-layer {
-          position: absolute;
-          inset: 0;
-          overflow: hidden;
-          line-height: 1;
-          text-align: initial;
-          opacity: 1;
-          z-index: 2;
-          user-select: text;
-          -webkit-user-select: text;
-        }
-        .pdf-text-layer :is(span, br) {
-          color: transparent;
-          position: absolute;
-          white-space: pre;
-          cursor: text;
-          transform-origin: 0% 0%;
-        }
-        .pdf-text-layer ::selection {
-          background: rgba(99, 102, 241, 0.35);
-          color: transparent;
-        }
-      `}</style>
     </div>
   );
 }

@@ -17,23 +17,41 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import vn.studyassistant.aigeneration.dto.GeneratedQuestion;
 
 @Component
 public class AIResponseValidator {
 	private static final Logger logger = LoggerFactory.getLogger(AIResponseValidator.class);
 	private static final Set<String> OPTION_KEYS = Set.of("A", "B", "C", "D");
-	private static final Pattern FRAC_PATTERN = Pattern.compile("\\\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}");
+	private static final Pattern FRAC_PATTERN = Pattern.compile("\\\\[dt]?frac\\{([^{}]+)\\}\\{([^{}]+)\\}");
+	private static final Pattern SQRT_INDEX_PATTERN = Pattern.compile("\\\\sqrt\\[([^\\[\\]]+)\\]\\{([^{}]+)\\}");
+	private static final Pattern SQRT_PATTERN = Pattern.compile("\\\\sqrt\\{([^{}]+)\\}");
+	private static final Pattern SIMPLE_SQRT_ARG = Pattern.compile("^[A-Za-z0-9]+$");
+	private static final Pattern VECTOR_PATTERN = Pattern.compile("\\\\(?:overrightarrow|vec)\\{([^{}]+)\\}");
+	private static final Pattern WIDEHAT_PATTERN = Pattern.compile("\\\\widehat\\{([^{}]+)\\}");
+	private static final Pattern OVERLINE_PATTERN = Pattern.compile("\\\\overline\\{([^{}]+)\\}");
+	private static final Pattern TEXT_CMD_PATTERN = Pattern.compile("\\\\(?:text|mathrm|textbf|mathbf)\\{([^{}]+)\\}");
+	private static final Pattern MATHBB_PATTERN = Pattern.compile("\\\\mathbb\\{([A-Z])\\}");
+	private static final Pattern DISPLAY_MATH_PATTERN = Pattern.compile("\\$\\$([\\s\\S]{1,400}?)\\$\\$");
 	private static final Pattern INLINE_MATH_PATTERN = Pattern.compile(
-			"\\$([A-Za-z0-9α-ωΑ-ΩΔμ±≤≥≠≈∞→←⇌×·°^_{}()\\[\\]+*/=.,\\-\\s\\\\]{1,80}?)\\$");
-	private static final Pattern SUB_BRACED = Pattern.compile("_\\{([0-9+\\-ni]+)\\}");
+			"\\$([^$\\n]{1,300}?)\\$");
+	private static final Pattern SUB_BRACED = Pattern.compile("_\\{([^{}]+)\\}");
 	private static final Pattern SUB_SINGLE = Pattern.compile("_([0-9+\\-ni])");
-	private static final Pattern SUP_BRACED = Pattern.compile("\\^\\{([0-9+\\-n]+)\\}");
+	private static final Pattern SUP_BRACED = Pattern.compile("\\^\\{([^{}]+)\\}");
 	private static final Pattern SUP_SINGLE = Pattern.compile("\\^([0-9+\\-n])");
+	private static final Pattern QUESTION_DRAFT_LEAK_PATTERN = Pattern.compile(
+			"(?iuU)(là\\s+bao\\s+nhiêu\\s*,\\s*nhưng|nhưng\\s+xét\\s+lại|đổi\\s+lại\\s+(?:đề|là)|sửa\\s+lại\\s+đề|tính\\s+lại|nhầm\\s+rồi)");
 	private static final Pattern CONTROL_CHARS = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]");
 	private static final Pattern TOKEN_SPLIT_PATTERN = Pattern.compile("[^\\p{L}\\p{N}]+");
+	private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+(?:[.,]\\d+)?");
 	private static final Pattern NON_SHUFFLABLE_OPTION_PATTERN = Pattern.compile(
 			"(?iuU)\\b(cả\\s+[abcd]|tất\\s+cả|a\\s*(,|và|&)\\s*b|b\\s*(,|và|&)\\s*c|a\\s*(,|và|&)\\s*c|các\\s+(đáp\\s+án|phương\\s+án|nhận\\s+định|phát\\s+biểu)\\s+trên|đều\\s+(đúng|sai)|cả\\s+hai|cả\\s+ba|không\\s+có\\s+(đáp\\s+án|phương\\s+án)\\s+nào)\\b");
+	private static final Pattern VISUAL_REFERENCE_PATTERN = Pattern.compile(
+			"(?iuU)(như\\s+hình\\s+vẽ|hình\\s+vẽ\\s+bên|hình\\s+vẽ\\s+sau|hình\\s+vẽ\\s+dưới\\s+đây|đồ\\s+thị\\s+bên|đồ\\s+thị\\s+sau|đồ\\s+thị\\s+dưới\\s+đây|đồ\\s+thị\\s+như\\s+hình|bảng\\s+biến\\s+thiên\\s+bên|bảng\\s+biến\\s+thiên\\s+sau|bảng\\s+biến\\s+thiên\\s+dưới\\s+đây|hình\\s+bên\\s+dưới)");
+	private static final Pattern SCRATCHPAD_LEAK_PATTERN = Pattern.compile(
+			"(?iuU)(sai,\\s*tính\\s+lại|tính\\s+nhầm|nhầm\\s+rồi|không\\s+có\\s+trong\\s+đáp\\s+án|chọn\\s+gần\\s+đúng|khoanh\\s+đại)");
 	private static final Pattern EXPLANATION_REFERENCES_LETTERS_PATTERN = Pattern.compile(
 			"(?iuU)\\b(ý|đáp\\s+án|phương\\s+án|lựa\\s+chọn)\\s+[abcd]\\b|\\b[abcd]\\s+(đúng|sai|chính\\s+xác|không\\s+chính\\s+xác)\\b");
 	private static final List<String> ORDERED_KEYS = List.of("A", "B", "C", "D");
@@ -73,13 +91,51 @@ public class AIResponseValidator {
 			Map.entry("\\geq", "≥"),
 			Map.entry("\\neq", "≠"),
 			Map.entry("\\approx", "≈"),
+			Map.entry("\\equiv", "≡"),
+			Map.entry("\\setminus", "\\"),
+			Map.entry("\\cdots", "..."),
+			Map.entry("\\ldots", "..."),
+			Map.entry("\\dots", "..."),
 			Map.entry("\\infty", "∞"),
 			Map.entry("\\degree", "°"),
 			Map.entry("^\\circ", "°"),
 			Map.entry("\\to", "→"),
 			Map.entry("\\le", "≤"),
 			Map.entry("\\ge", "≥"),
-			Map.entry("\\ne", "≠"));
+			Map.entry("\\ne", "≠"),
+			Map.entry("\\sqrt", "√"),
+			Map.entry("\\in", "∈"),
+			Map.entry("\\notin", "∉"),
+			Map.entry("\\subset", "⊂"),
+			Map.entry("\\cup", "∪"),
+			Map.entry("\\cap", "∩"),
+			Map.entry("\\forall", "∀"),
+			Map.entry("\\exists", "∃"),
+			Map.entry("\\Rightarrow", "⇒"),
+			Map.entry("\\Leftrightarrow", "⇔"),
+			Map.entry("\\perp", "⊥"),
+			Map.entry("\\parallel", "∥"),
+			Map.entry("\\angle", "∠"),
+			Map.entry("\\int", "∫"),
+			Map.entry("\\sum", "∑"),
+			Map.entry("\\sin", "sin"),
+			Map.entry("\\cos", "cos"),
+			Map.entry("\\tan", "tan"),
+			Map.entry("\\cot", "cot"),
+			Map.entry("\\ln", "ln"),
+			Map.entry("\\log", "log"),
+			Map.entry("\\lim", "lim"),
+			Map.entry("\\max", "max"),
+			Map.entry("\\min", "min"),
+			Map.entry("\\quad", "  "),
+			Map.entry("\\qquad", "   "),
+			Map.entry("\\!", ""),
+			Map.entry("\\:", " "),
+			Map.entry("\\div", ":"),
+			Map.entry("\\overrightarrow", "→"),
+			Map.entry("\\vec", "→"),
+			Map.entry("\\left", ""),
+			Map.entry("\\right", ""));
 
 	public static String normalizeQuestionText(String text) {
 		return Normalizer.normalize(text, Normalizer.Form.NFKC)
@@ -92,26 +148,78 @@ public class AIResponseValidator {
 		}
 		String result = raw.replace("\u0008eta", "β");
 		result = CONTROL_CHARS.matcher(result).replaceAll("");
+		result = convertMathSpans(result, DISPLAY_MATH_PATTERN);
+		result = convertMathSpans(result, INLINE_MATH_PATTERN);
 		result = replaceLatexCommands(result);
+		result = convertMathScripts(result);
+		return result;
+	}
 
-		Matcher mathMatcher = INLINE_MATH_PATTERN.matcher(result);
-		StringBuilder sb = new StringBuilder(result.length());
-		while (mathMatcher.find()) {
-			String inner = mathMatcher.group(1);
+	private static String convertMathSpans(String input, Pattern pattern) {
+		Matcher matcher = pattern.matcher(input);
+		StringBuilder sb = new StringBuilder(input.length());
+		while (matcher.find()) {
+			String inner = matcher.group(1);
 			if (inner.startsWith(" ") || inner.endsWith(" ")) {
-				mathMatcher.appendReplacement(sb, Matcher.quoteReplacement(mathMatcher.group(0)));
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
 				continue;
 			}
-			String converted = convertMathScripts(inner);
-			mathMatcher.appendReplacement(sb, Matcher.quoteReplacement(converted));
+			// Guard against currency ranges like "$5 và $10" when there is no math syntax
+			boolean hasMath = inner.matches(".*[=<>+\\-*/^_\\\\|()\\[\\]{};:≤≥≠∈∉⊂⊃∪∩∞π°'α-ωΑ-ΩΔ√∫∑].*");
+			if (!hasMath && inner.matches("^\\d+(?:[.,]\\d+)?\\s+(?:và|hoặc|đến|tới|đ|vnd|usd|đô|triệu|nghìn|tỷ|k)\\b.*")) {
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+				continue;
+			}
+			String decoded = inner
+					.replace("&lt;", "<")
+					.replace("&gt;", ">")
+					.replace("&amp;", "&");
+			String converted = convertMathScripts(replaceLatexCommands(decoded));
+			matcher.appendReplacement(sb, Matcher.quoteReplacement(converted));
 		}
-		mathMatcher.appendTail(sb);
+		matcher.appendTail(sb);
 		return sb.toString();
 	}
 
 	private static String replaceLatexCommands(String text) {
-		String result = FRAC_PATTERN.matcher(text).replaceAll("$1/$2");
+		String result = VECTOR_PATTERN.matcher(text).replaceAll("→$1");
+		result = WIDEHAT_PATTERN.matcher(result).replaceAll("∠$1");
+		result = OVERLINE_PATTERN.matcher(result).replaceAll(m -> {
+			String arg = m.group(1).trim();
+			return "A".equals(arg) ? "Ā" : arg + "'";
+		});
+		result = TEXT_CMD_PATTERN.matcher(result).replaceAll("$1");
+		result = replaceMathbb(result);
+		for (int pass = 0; pass < 3; pass++) {
+			String next = SQRT_INDEX_PATTERN.matcher(result).replaceAll("$1√($2)");
+			next = SQRT_PATTERN.matcher(next).replaceAll(m -> {
+				String arg = m.group(1).trim();
+				return SIMPLE_SQRT_ARG.matcher(arg).matches() ? "√" + arg : "√(" + arg + ")";
+			});
+			if (next.equals(result)) {
+				break;
+			}
+			result = next;
+		}
+		for (int pass = 0; pass < 4; pass++) {
+			Matcher fracMatcher = FRAC_PATTERN.matcher(result);
+			StringBuilder fb = new StringBuilder(result.length());
+			boolean changed = false;
+			while (fracMatcher.find()) {
+				changed = true;
+				String num = formatFracPart(fracMatcher.group(1).trim(), false);
+				String den = formatFracPart(fracMatcher.group(2).trim(), true);
+				fracMatcher.appendReplacement(fb, Matcher.quoteReplacement(num + "/" + den));
+			}
+			fracMatcher.appendTail(fb);
+			result = fb.toString();
+			if (!changed) {
+				break;
+			}
+		}
 		result = result.replace("^\\circ", "°");
+		result = result.replace("\\{", "{").replace("\\}", "}");
+		result = result.replace("\\,", " ").replace("\\;", " ");
 		for (Map.Entry<String, String> entry : LATEX_SYMBOLS.entrySet()) {
 			String key = entry.getKey();
 			if (key.startsWith("^")) {
@@ -122,13 +230,67 @@ public class AIResponseValidator {
 		return result;
 	}
 
+	private static String formatFracPart(String part, boolean isDenominator) {
+		if (part.isEmpty()) {
+			return part;
+		}
+		if (part.startsWith("(") && part.endsWith(")")) {
+			return part;
+		}
+		if (isDenominator) {
+			if (part.matches(".*[+\\-*/\\s].*")) {
+				return "(" + part + ")";
+			}
+			return part;
+		}
+		String strippedLeadingMinus = part.startsWith("-") ? part.substring(1).trim() : part;
+		if (strippedLeadingMinus.matches(".*[+\\-].*")) {
+			return "(" + part + ")";
+		}
+		return part;
+	}
+
+	private static String replaceMathbb(String text) {
+		Matcher matcher = MATHBB_PATTERN.matcher(text);
+		StringBuilder sb = new StringBuilder(text.length());
+		while (matcher.find()) {
+			String mapped = switch (matcher.group(1)) {
+				case "R" -> "ℝ";
+				case "Z" -> "ℤ";
+				case "N" -> "ℕ";
+				case "Q" -> "ℚ";
+				default -> matcher.group(1);
+			};
+			matcher.appendReplacement(sb, Matcher.quoteReplacement(mapped));
+		}
+		matcher.appendTail(sb);
+		return sb.toString();
+	}
+
 	private static String convertMathScripts(String math) {
-		String out = replaceScript(math, SUB_BRACED, false);
+		String out = replaceBracedScript(math, SUB_BRACED, false);
 		out = replaceScript(out, SUB_SINGLE, false);
-		out = replaceScript(out, SUP_BRACED, true);
+		out = replaceBracedScript(out, SUP_BRACED, true);
 		out = replaceScript(out, SUP_SINGLE, true);
-		out = out.replace("{", "").replace("}", "");
 		return out;
+	}
+
+	private static String replaceBracedScript(String input, Pattern pattern, boolean superscript) {
+		Matcher matcher = pattern.matcher(input);
+		StringBuilder sb = new StringBuilder(input.length());
+		while (matcher.find()) {
+			String raw = matcher.group(1);
+			String allowed = superscript ? "^[0-9+\\-n]+$" : "^[0-9+\\-ni]+$";
+			if (raw.matches(allowed)) {
+				String mapped = mapScriptChars(raw, superscript);
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(mapped));
+			} else {
+				String fallback = (superscript ? "^(" : "_") + raw + (superscript ? ")" : "");
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(fallback));
+			}
+		}
+		matcher.appendTail(sb);
+		return sb.toString();
 	}
 
 	private static String replaceScript(String input, Pattern pattern, boolean superscript) {
@@ -204,6 +366,9 @@ public class AIResponseValidator {
 		return List.copyOf(questions);
 	}
 
+	private record QuestionSignature(Set<String> tokens, Set<String> numbers) {
+	}
+
 	public List<GeneratedQuestion> validateAndDeduplicate(
 			List<GeneratedQuestion> questions,
 			int maxCount,
@@ -212,12 +377,12 @@ public class AIResponseValidator {
 			throw new AIResponseValidationException("Số câu hỏi trả về không hợp lệ");
 		}
 		Set<String> batchSeen = new HashSet<>();
-		List<Set<String>> acceptedTokenSets = new ArrayList<>();
+		List<QuestionSignature> acceptedSignatures = new ArrayList<>();
 		if (seenNormalized != null) {
 			for (String existing : seenNormalized) {
 				Set<String> tokens = extractContentTokens(existing);
 				if (tokens.size() >= MIN_TOKENS_FOR_SIMILARITY) {
-					acceptedTokenSets.add(tokens);
+					acceptedSignatures.add(new QuestionSignature(tokens, extractNumbers(existing)));
 				}
 			}
 		}
@@ -234,13 +399,15 @@ public class AIResponseValidator {
 			if ((seenNormalized != null && seenNormalized.contains(normalized)) || !batchSeen.add(normalized)) {
 				continue;
 			}
-			Set<String> candidateTokens = extractContentTokens(normalized);
-			if (isNearDuplicateOfAny(candidateTokens, acceptedTokenSets)) {
+			QuestionSignature candidate = new QuestionSignature(
+					extractContentTokens(normalized),
+					extractNumbers(normalized));
+			if (isNearDuplicateOfAny(candidate, acceptedSignatures)) {
 				logger.warn("Skipping near-duplicate generated question: {}", sanitized.questionText());
 				continue;
 			}
-			if (candidateTokens.size() >= MIN_TOKENS_FOR_SIMILARITY) {
-				acceptedTokenSets.add(candidateTokens);
+			if (candidate.tokens().size() >= MIN_TOKENS_FOR_SIMILARITY) {
+				acceptedSignatures.add(candidate);
 			}
 			unique.add(sanitized);
 			if (unique.size() >= maxCount) {
@@ -253,10 +420,22 @@ public class AIResponseValidator {
 		return List.copyOf(unique);
 	}
 
+	static Set<String> extractNumbers(String normalizedText) {
+		Set<String> numbers = new HashSet<>();
+		Matcher matcher = NUMBER_PATTERN.matcher(normalizedText);
+		while (matcher.find()) {
+			numbers.add(matcher.group());
+		}
+		return numbers;
+	}
+
 	static Set<String> extractContentTokens(String normalizedText) {
 		Set<String> tokens = new HashSet<>();
 		for (String part : TOKEN_SPLIT_PATTERN.split(normalizedText)) {
-			if (part.length() >= 2 && !STOPWORDS.contains(part)) {
+			if (part.isEmpty() || STOPWORDS.contains(part)) {
+				continue;
+			}
+			if (part.length() >= 2 || Character.isDigit(part.charAt(0))) {
 				tokens.add(part);
 			}
 		}
@@ -279,16 +458,65 @@ public class AIResponseValidator {
 		return union > 0 && ((double) intersection / union) >= NEAR_DUPLICATE_JACCARD_THRESHOLD;
 	}
 
-	private boolean isNearDuplicateOfAny(Set<String> candidateTokens, List<Set<String>> existingTokenSets) {
-		if (candidateTokens.size() < MIN_TOKENS_FOR_SIMILARITY) {
+	private boolean isNearDuplicateOfAny(QuestionSignature candidate, List<QuestionSignature> existingSignatures) {
+		if (candidate.tokens().size() < MIN_TOKENS_FOR_SIMILARITY) {
 			return false;
 		}
-		for (Set<String> existing : existingTokenSets) {
-			if (isNearDuplicate(candidateTokens, existing)) {
+		for (QuestionSignature existing : existingSignatures) {
+			if (!candidate.numbers().isEmpty() && !existing.numbers().isEmpty()
+					&& !candidate.numbers().equals(existing.numbers())) {
+				continue;
+			}
+			if (isNearDuplicate(candidate.tokens(), existing.tokens())) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	public static String sanitizePreservingLatex(String raw) {
+		if (raw == null) {
+			return null;
+		}
+		String result = raw.replace("\u0008eta", "\\beta");
+		return CONTROL_CHARS.matcher(result).replaceAll("");
+	}
+
+	static boolean isValidFigure(JsonNode figure) {
+		if (figure == null || figure.isNull() || !figure.isObject()) {
+			return false;
+		}
+		String type = figure.path("type").asText("").trim();
+		return switch (type) {
+			case "function_graph" -> {
+				String expr = figure.path("expression").asText("").trim();
+				JsonNode xMin = figure.get("x_min");
+				JsonNode xMax = figure.get("x_max");
+				JsonNode yMin = figure.get("y_min");
+				JsonNode yMax = figure.get("y_max");
+				yield !expr.isBlank()
+						&& (xMin == null || xMin.isNull() || xMax == null || xMax.isNull()
+								|| (xMin.isNumber() && xMax.isNumber() && xMin.asDouble() < xMax.asDouble()))
+						&& (yMin == null || yMin.isNull() || yMax == null || yMax.isNull()
+								|| (yMin.isNumber() && yMax.isNumber() && yMin.asDouble() < yMax.asDouble()));
+			}
+			case "variation_table" -> {
+				JsonNode xVals = figure.get("x_values");
+				JsonNode yVals = figure.get("y_values");
+				yield xVals != null && xVals.isArray() && xVals.size() >= 2
+						&& yVals != null && yVals.isArray() && yVals.size() >= 2;
+			}
+			case "geometry" -> {
+				JsonNode vertices = figure.has("vertices") ? figure.get("vertices") : figure.get("points");
+				JsonNode segments = figure.get("segments");
+				JsonNode circles = figure.get("circles");
+				boolean hasVerts = vertices != null && vertices.isArray() && vertices.size() >= 2;
+				boolean hasShapes = (segments != null && segments.isArray() && segments.size() >= 1)
+						|| (circles != null && circles.isArray() && circles.size() >= 1);
+				yield hasVerts && hasShapes;
+			}
+			default -> false;
+		};
 	}
 
 	private GeneratedQuestion sanitizeQuestion(GeneratedQuestion question) {
@@ -307,7 +535,7 @@ public class AIResponseValidator {
 					key = key.substring(0, key.length() - 1).strip();
 				}
 				if (OPTION_KEYS.contains(key)) {
-					normalizedOptions.put(key, sanitizeDisplayText(entry.getValue()));
+					normalizedOptions.put(key, sanitizePreservingLatex(entry.getValue()));
 				}
 			}
 		}
@@ -318,12 +546,14 @@ public class AIResponseValidator {
 				answer = answer.substring(0, answer.length() - 1).strip();
 			}
 		}
+		JsonNode cleanFigure = isValidFigure(question.figure()) ? question.figure() : null;
 		return new GeneratedQuestion(
-				formatRomanStatements(sanitizeDisplayText(question.questionText())),
+				formatRomanStatements(sanitizePreservingLatex(question.questionText())),
 				normalizedOptions,
 				answer,
-				sanitizeDisplayText(question.explanation()),
-				sanitizeDisplayText(question.sourceReference()));
+				sanitizePreservingLatex(question.explanation()),
+				sanitizePreservingLatex(question.sourceReference()),
+				cleanFigure);
 	}
 
 	static String formatRomanStatements(String text) {
@@ -398,7 +628,8 @@ public class AIResponseValidator {
 					reordered,
 					ORDERED_KEYS.get(targetIdx),
 					q.explanation(),
-					q.sourceReference()));
+					q.sourceReference(),
+					q.figure()));
 		}
 		return List.copyOf(result);
 	}
@@ -433,14 +664,29 @@ public class AIResponseValidator {
 			throw invalidQuestion(index, "question_text không được để trống");
 		}
 		if (blank(question.questionText())) throw invalidQuestion(index, "question_text không được để trống");
+		if (QUESTION_DRAFT_LEAK_PATTERN.matcher(question.questionText()).find()) {
+			throw invalidQuestion(index, "question_text chứa nội dung tự sửa ý giữa chừng");
+		}
 		Map<String, String> options = question.options();
 		if (options == null) {
 			throw invalidQuestion(index, "options phải có đúng bốn khóa A, B, C, D");
 		}
 		if (!options.keySet().equals(OPTION_KEYS)) throw invalidQuestion(index, "options phải có đúng bốn khóa A, B, C, D");
 		for (String key : OPTION_KEYS) if (blank(options.get(key))) throw invalidQuestion(index, "Lựa chọn " + key + " không được để trống");
+		Set<String> distinctOptions = new HashSet<>();
+		for (String key : OPTION_KEYS) {
+			if (!distinctOptions.add(normalizeQuestionText(options.get(key)))) {
+				throw invalidQuestion(index, "Các lựa chọn A, B, C, D không được trùng lặp");
+			}
+		}
 		if (question.correctAnswer() == null || !OPTION_KEYS.contains(question.correctAnswer())) throw invalidQuestion(index, "correct_answer phải là A, B, C hoặc D");
 		if (blank(question.explanation())) throw invalidQuestion(index, "explanation không được để trống");
+		if (SCRATCHPAD_LEAK_PATTERN.matcher(question.explanation()).find()) {
+			throw invalidQuestion(index, "explanation chứa nội dung tự sửa lỗi nháp");
+		}
+		if (VISUAL_REFERENCE_PATTERN.matcher(question.questionText()).find() && !isValidFigure(question.figure())) {
+			throw invalidQuestion(index, "Câu hỏi nhắc tới hình vẽ/đồ thị nhưng thiếu dữ liệu hình minh họa hợp lệ");
+		}
 	}
 
 	private boolean blank(String value) { return value == null || value.isBlank(); }

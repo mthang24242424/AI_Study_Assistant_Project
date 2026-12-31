@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ArrowLeft, Check, Clock3, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MathFigure } from "@/components/ui/MathFigure";
+import { MathText } from "@/components/ui/MathText";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
 import { createWrongAnswerReview, fetchAttemptResult } from "@/lib/attempt-api";
 import { extractApiError } from "@/lib/api-client";
@@ -71,13 +73,14 @@ export function AttemptResultPage({ attemptId }: { attemptId: string }) {
         <div className="space-y-4">{attempt.questions.map((question) => {
           const isCorrect = question.selected_option === question.correct_answer;
           return <article key={`${question.order_index}-${question.question_id ?? "removed"}`} className="rounded-2xl border p-4">
-            <div className="flex items-start gap-3"><span className={`grid size-8 shrink-0 place-items-center rounded-full ${isCorrect ? "bg-success-soft text-success" : "bg-destructive/10 text-destructive"}`}>{isCorrect ? <Check className="size-4" /> : question.selected_option ? "×" : "–"}</span><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Câu {question.order_index} · {isCorrect ? "Đúng" : "Sai"}</p><h3 className="mt-1 font-medium leading-6 text-ink">{question.question_text}</h3></div></div>
+            <div className="flex items-start gap-3"><span className={`grid size-8 shrink-0 place-items-center rounded-full ${isCorrect ? "bg-success-soft text-success" : "bg-destructive/10 text-destructive"}`}>{isCorrect ? <Check className="size-4" /> : question.selected_option ? "×" : "–"}</span><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Câu {question.order_index} · {isCorrect ? "Đúng" : "Sai"}</p><h3 className="mt-1 font-medium leading-6 text-ink"><MathText text={question.question_text} /></h3></div></div>
+            <MathFigure figure={question.figure} />
             <div className="mt-4 grid gap-2 sm:grid-cols-2">{(["A", "B", "C", "D"] as const).map((key) => {
               const correctOption = question.correct_answer === key;
               const selected = question.selected_option === key;
-              return <div key={key} className={`rounded-xl border px-3 py-2.5 text-sm ${correctOption ? "border-success/40 bg-success-soft text-success" : selected ? "border-destructive/30 bg-destructive/5 text-destructive" : "border-transparent bg-muted/50 text-ink"}`}><span className="mr-2 font-semibold">{key}.</span>{question.options[key]}{correctOption && <span className="ml-2 text-xs font-semibold">Đáp án đúng</span>}{selected && !correctOption && <span className="ml-2 text-xs">Bạn đã chọn</span>}</div>;
+              return <div key={key} className={`rounded-xl border px-3 py-2.5 text-sm ${correctOption ? "border-success/40 bg-success-soft text-success" : selected ? "border-destructive/30 bg-destructive/5 text-destructive" : "border-transparent bg-muted/50 text-ink"}`}><span className="mr-2 font-semibold">{key}.</span><MathText text={question.options[key]} />{correctOption && <span className="ml-2 text-xs font-semibold">Đáp án đúng</span>}{selected && !correctOption && <span className="ml-2 text-xs">Bạn đã chọn</span>}</div>;
             })}</div>
-            <div className="mt-3 rounded-xl bg-muted/40 p-3"><p className="text-xs font-medium text-muted-foreground">Giải thích</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">{question.explanation}</p></div>
+            <div className="mt-3 rounded-xl bg-muted/40 p-3"><p className="text-xs font-medium text-muted-foreground">Giải thích</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink"><MathText text={question.explanation ?? ""} /></p></div>
           </article>;
         })}</div>
       </SectionCard>

@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import vn.studyassistant.attempt.dto.AnswerSelection;
@@ -55,11 +56,11 @@ public class AttemptEngineService {
 			throw notFound("Không tìm thấy bộ đề");
 		}
 		List<QuizQuestion> questions = jdbcTemplate.query("""
-				SELECT id, content, options::text AS options_json, correct_answer, explanation
+				SELECT id, content, options::text AS options_json, correct_answer, explanation, figure_json::text AS figure_json
 				FROM questions WHERE quiz_id = ? ORDER BY order_index
 				""", (rs, row) -> new QuizQuestion(rs.getObject("id", UUID.class), rs.getString("content"),
 				readOptions(rs.getString("options_json")), rs.getString("correct_answer").trim(),
-				rs.getString("explanation")), quiz.id());
+				rs.getString("explanation"), readFigure(rs.getString("figure_json"))), quiz.id());
 		if (questions.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Bộ đề chưa có câu hỏi để làm bài");
 		if (request.shuffleQuestions()) java.util.Collections.shuffle(questions, new java.security.SecureRandom());
 		Instant startedAt = Instant.now();
@@ -76,11 +77,11 @@ public class AttemptEngineService {
 			UUID attemptAnswerId = UUID.randomUUID();
 			jdbcTemplate.update("""
 					INSERT INTO attempt_answers(id, attempt_id, question_id, question_snapshot, options_snapshot,
-						correct_answer_snapshot, explanation_snapshot, order_index)
-					VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+						correct_answer_snapshot, explanation_snapshot, figure_snapshot, order_index)
+					VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, CAST(? AS jsonb), ?)
 					""", attemptAnswerId, attemptId, question.id(), question.content(), toJson(question.options()), question.correctAnswer(),
-					question.explanation(), order);
-			responseQuestions.add(new AttemptQuestionResponse(attemptAnswerId, question.id(), question.content(), question.options(), null, null, null, order));
+					question.explanation(), toFigureJson(question.figure()), order);
+			responseQuestions.add(new AttemptQuestionResponse(attemptAnswerId, question.id(), question.content(), question.options(), null, null, null, order, question.figure()));
 		}
 		return new AttemptResponse(attemptId, "IN_PROGRESS", startedAt, deadlineAt, null, null, null,
 				questions.size(), questions.size() * 60, responseQuestions);
@@ -226,13 +227,13 @@ public class AttemptEngineService {
 		}
 		List<ReviewQuestion> wrongQuestions = jdbcTemplate.query("""
 				SELECT question_snapshot, options_snapshot::text AS options_json, correct_answer_snapshot,
-					explanation_snapshot, order_index
+					explanation_snapshot, figure_snapshot::text AS figure_json, order_index
 				FROM attempt_answers
 				WHERE attempt_id = ? AND selected_option IS DISTINCT FROM correct_answer_snapshot
 				ORDER BY order_index ASC
 				""", (rs, row) -> new ReviewQuestion(rs.getString("question_snapshot"),
 				readOptions(rs.getString("options_json")), rs.getString("correct_answer_snapshot").trim(),
-				rs.getString("explanation_snapshot")), sourceAttemptId);
+				rs.getString("explanation_snapshot"), readFigure(rs.getString("figure_json"))), sourceAttemptId);
 		if (wrongQuestions.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "Lượt thi này không có câu sai để ôn tập");
 		}
@@ -254,12 +255,12 @@ public class AttemptEngineService {
 			UUID answerId = UUID.randomUUID();
 			jdbcTemplate.update("""
 					INSERT INTO attempt_answers(id, attempt_id, question_id, question_snapshot, options_snapshot,
-						correct_answer_snapshot, explanation_snapshot, order_index)
-					VALUES (?, ?, NULL, ?, ?::jsonb, ?, ?, ?)
+						correct_answer_snapshot, explanation_snapshot, figure_snapshot, order_index)
+					VALUES (?, ?, NULL, ?, ?::jsonb, ?, ?, CAST(? AS jsonb), ?)
 					""", answerId, reviewAttemptId, question.questionText(), toJson(question.options()),
-					question.correctAnswer(), question.explanation(), order);
+					question.correctAnswer(), question.explanation(), toFigureJson(question.figure()), order);
 			responseQuestions.add(new AttemptQuestionResponse(answerId, null, question.questionText(),
-					question.options(), null, null, null, order));
+					question.options(), null, null, null, order, question.figure()));
 		}
 		return new AttemptResponse(reviewAttemptId, "IN_PROGRESS", startedAt, deadlineAt, null, null, null,
 				wrongQuestions.size(), wrongQuestions.size() * 60, responseQuestions);
@@ -312,12 +313,13 @@ public class AttemptEngineService {
 		boolean finished = !"IN_PROGRESS".equals(attempt.status());
 		List<AttemptQuestionResponse> questions = jdbcTemplate.query("""
 				SELECT id AS answer_id, question_id, question_snapshot, options_snapshot::text AS options_json, selected_option,
-					correct_answer_snapshot, explanation_snapshot, order_index
+					correct_answer_snapshot, explanation_snapshot, figure_snapshot::text AS figure_json, order_index
 				FROM attempt_answers WHERE attempt_id = ? ORDER BY order_index
 		""", (rs, row) -> new AttemptQuestionResponse(rs.getObject("answer_id", UUID.class), rs.getObject("question_id", UUID.class),
 				rs.getString("question_snapshot"), readOptions(rs.getString("options_json")), rs.getString("selected_option"),
 				finished ? rs.getString("correct_answer_snapshot").trim() : null,
-				finished ? rs.getString("explanation_snapshot") : null, rs.getInt("order_index")), attempt.id());
+				finished ? rs.getString("explanation_snapshot") : null, rs.getInt("order_index"),
+				readFigure(rs.getString("figure_json"))), attempt.id());
 		return new AttemptResponse(attempt.id(), attempt.status(), attempt.startedAt(), attempt.deadlineAt(), attempt.completedAt(),
 				attempt.score(), attempt.correctCount(), attempt.totalQuestions(), attempt.durationSeconds(), questions);
 	}
@@ -345,10 +347,28 @@ public class AttemptEngineService {
 		try { return objectMapper.writeValueAsString(options); }
 		catch (JsonProcessingException exception) { throw new IllegalStateException("Không thể lưu snapshot lựa chọn", exception); }
 	}
+	private JsonNode readFigure(String json) {
+		if (json == null || json.isBlank()) {
+			return null;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(json);
+			return node == null || node.isNull() ? null : node;
+		} catch (Exception exception) {
+			return null;
+		}
+	}
+	private String toFigureJson(JsonNode figure) {
+		if (figure == null || figure.isNull()) {
+			return null;
+		}
+		try { return objectMapper.writeValueAsString(figure); }
+		catch (JsonProcessingException exception) { throw new IllegalStateException("Không thể lưu snapshot hình minh họa", exception); }
+	}
 	private ResponseStatusException notFound(String message) { return new ResponseStatusException(HttpStatus.NOT_FOUND, message); }
 	private record Quiz(UUID id, int questionCount) { }
-	private record QuizQuestion(UUID id, String content, Map<String, String> options, String correctAnswer, String explanation) { }
+	private record QuizQuestion(UUID id, String content, Map<String, String> options, String correctAnswer, String explanation, JsonNode figure) { }
 	private record Attempt(UUID id, UUID quizId, String status, Instant startedAt, Instant deadlineAt, Instant completedAt,
 			BigDecimal score, Integer correctCount, int totalQuestions, Integer durationSeconds) { }
-	private record ReviewQuestion(String questionText, Map<String, String> options, String correctAnswer, String explanation) { }
+	private record ReviewQuestion(String questionText, Map<String, String> options, String correctAnswer, String explanation, JsonNode figure) { }
 }

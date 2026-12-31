@@ -1,15 +1,15 @@
 import { isAxiosError } from "axios";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  CalendarDays,
+  Cloud,
   Eye,
   FileText,
   FolderOpen,
+  Image as ImageIcon,
   LoaderCircle,
   Plus,
   Search,
   Sparkles,
-  Trash2,
   Upload,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
@@ -17,48 +17,68 @@ import { Button } from "@/components/ui/button";
 import { PageLayout, SectionCard, StatCard } from "@/components/layout/PageLayout";
 import {
   DocumentDeleteDialog,
+  DocumentMoveSubjectDialog,
   DocumentPreviewDialog,
   DocumentUploadDialog,
   type DocumentWithSubject,
+  type UploadProgressItem,
 } from "@/components/pages/DocumentDialogs";
+import { DocumentsTable } from "@/components/pages/DocumentsTable";
+import {
+  GoogleDrivePickerDialog,
+  useGoogleDriveStatus,
+} from "@/components/pages/GoogleDrivePickerDialog";
 import { extractApiError } from "@/lib/api-client";
 import {
   deleteDocument,
   fetchDocumentContent,
   fetchSubjectDocuments,
+  importGoogleDriveDocuments,
+  importGoogleDriveDocumentsAuto,
+  updateDocumentSubject,
   uploadSubjectDocument,
 } from "@/lib/document-api";
 import {
   formatDocumentUploadError,
-  formatFileSize,
+  isImageFileType,
+  MAX_UPLOAD_BATCH_FILES,
+  validateDocumentBatch,
   validateDocumentFile,
 } from "@/lib/document-helpers";
 import { detectSubjectFromFile, type SubjectDetectionResult } from "@/lib/subject-detect";
 import { createSubject, deleteSubject, fetchSubjects } from "@/lib/subject-api";
+import type { DocumentStorageProvider, GoogleDriveImportItem } from "@/types/document";
 import type { Subject } from "@/types/subject";
 
-type FileTypeFilter = "" | "PDF" | "TXT";
+type FileTypeFilter = "" | "PDF" | "TXT" | "IMAGE";
 
 function parseFileTypeFilter(value: string): FileTypeFilter {
-  if (value === "PDF" || value === "TXT") return value;
+  if (value === "PDF" || value === "TXT" || value === "IMAGE") return value;
   return "";
 }
 
 export function DocumentsPage() {
+  const drive = useGoogleDriveStatus();
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [documents, setDocuments] = useState<DocumentWithSubject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [driveBanner, setDriveBanner] = useState<{ tone: "success" | "error"; message: string } | null>(null);
   const [search, setSearch] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState<FileTypeFilter>("");
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadSubjectId, setUploadSubjectId] = useState("");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressItem[]>([]);
+  const [storageProvider, setStorageProvider] = useState<DocumentStorageProvider>("LOCAL");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [lastUploaded, setLastUploaded] = useState<DocumentWithSubject | null>(null);
+
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [driveImporting, setDriveImporting] = useState(false);
 
   const [creatingSubject, setCreatingSubject] = useState(false);
   const [newSubjectName, setNewSubjectName] = useState("");
@@ -75,6 +95,30 @@ export function DocumentsPage() {
   const [deleting, setDeleting] = useState<DocumentWithSubject | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [moving, setMoving] = useState<DocumentWithSubject | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveError, setMoveError] = useState("");
+
+  const { refresh: refreshDrive } = drive;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const driveState = params.get("drive");
+    if (driveState === "connected") {
+      setDriveBanner({ tone: "success", message: "Đã kết nối Google Drive thành công." });
+      void refreshDrive();
+      params.delete("drive");
+      const next = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+      window.history.replaceState({}, "", next);
+    } else if (driveState === "error") {
+      const reason = params.get("reason") || "Không thể kết nối Google Drive.";
+      setDriveBanner({ tone: "error", message: `Kết nối Google Drive thất bại: ${reason}` });
+      params.delete("drive");
+      params.delete("reason");
+      const next = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+      window.history.replaceState({}, "", next);
+    }
+  }, [refreshDrive]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,9 +127,7 @@ export function DocumentsPage() {
       const subjectList = await fetchSubjects();
       setSubjects(subjectList);
       setUploadSubjectId((current) =>
-        current && subjectList.some((item) => item.id === current)
-          ? current
-          : "",
+        current && subjectList.some((item) => item.id === current) ? current : "",
       );
       const docLists = await Promise.all(
         subjectList.map(async (subject) => {
@@ -115,7 +157,8 @@ export function DocumentsPage() {
     const keyword = search.trim().toLowerCase();
     return documents.filter((doc) => {
       if (subjectFilter && doc.subject_id !== subjectFilter) return false;
-      if (typeFilter && doc.file_type !== typeFilter) return false;
+      if (typeFilter === "IMAGE" && !isImageFileType(doc.file_type)) return false;
+      if ((typeFilter === "PDF" || typeFilter === "TXT") && doc.file_type !== typeFilter) return false;
       if (!keyword) return true;
       return (
         doc.title.toLowerCase().includes(keyword) ||
@@ -125,18 +168,14 @@ export function DocumentsPage() {
     });
   }, [documents, search, subjectFilter, typeFilter]);
 
-  const pdfCount = useMemo(
-    () => documents.filter((doc) => doc.file_type === "PDF").length,
-    [documents],
-  );
-  const txtCount = useMemo(
-    () => documents.filter((doc) => doc.file_type === "TXT").length,
-    [documents],
-  );
+  const pdfCount = useMemo(() => documents.filter((doc) => doc.file_type === "PDF").length, [documents]);
+  const imageCount = useMemo(() => documents.filter((doc) => isImageFileType(doc.file_type)).length, [documents]);
 
   function openUploadDialog() {
     setUploadError("");
-    setSelectedFile(null);
+    setSelectedFiles([]);
+    setUploadProgress([]);
+    setStorageProvider("LOCAL");
     setDetectedSubject(null);
     setCreatingSubject(false);
     setNewSubjectName("");
@@ -144,31 +183,54 @@ export function DocumentsPage() {
     setUploadOpen(true);
   }
 
-  async function handleSelectUploadFile(file: File | null) {
+  async function handleAddFiles(incoming: File[]) {
     setUploadError("");
-    setSelectedFile(file);
-    setDetectedSubject(null);
-    if (!file) return;
-    const fileError = validateDocumentFile(file);
-    if (fileError) {
-      setUploadError(fileError);
+    if (incoming.length === 0) return;
+
+    const combined = [...selectedFiles, ...incoming];
+    if (combined.length > MAX_UPLOAD_BATCH_FILES) {
+      setUploadError(`Chỉ có thể chọn tối đa ${MAX_UPLOAD_BATCH_FILES} tệp mỗi lần tải lên.`);
       return;
     }
-    setDetectingSubject(true);
-    try {
-      const { detection } = await detectSubjectFromFile(file, subjects);
-      setDetectedSubject(detection);
-      if (detection.matched_subject_id) {
-        setUploadSubjectId(detection.matched_subject_id);
-      } else if (!subjectFilter) {
-        setUploadSubjectId("");
-      }
-      setNewSubjectName(detection.suggested_subject_name);
-    } catch (cause) {
-      setUploadError(cause instanceof Error ? cause.message : "Không thể nhận diện tài liệu.");
-    } finally {
-      setDetectingSubject(false);
+
+    const firstInvalid = incoming.map((file) => validateDocumentFile(file)).find(Boolean);
+    if (firstInvalid) {
+      setUploadError(firstInvalid);
+      return;
     }
+
+    setSelectedFiles(combined);
+    setUploadProgress(
+      combined.map((file) => ({ name: file.name, progress: 0, status: "pending" })),
+    );
+
+    const firstNew = incoming[0];
+    if (selectedFiles.length === 0 && firstNew) {
+      setDetectingSubject(true);
+      try {
+        const { detection } = await detectSubjectFromFile(firstNew, subjects);
+        setDetectedSubject(detection);
+        if (detection.matched_subject_id) {
+          setUploadSubjectId(detection.matched_subject_id);
+        } else if (!subjectFilter) {
+          setUploadSubjectId("");
+        }
+        setNewSubjectName(detection.suggested_subject_name);
+      } catch {
+        // Keep manual subject selection available.
+      } finally {
+        setDetectingSubject(false);
+      }
+    }
+  }
+
+  function handleRemoveFile(index: number) {
+    setSelectedFiles((current) => {
+      const next = current.filter((_, idx) => idx !== index);
+      setUploadProgress(next.map((file) => ({ name: file.name, progress: 0, status: "pending" })));
+      if (next.length === 0) setDetectedSubject(null);
+      return next;
+    });
   }
 
   async function handleCreateInlineSubject(event: FormEvent<HTMLFormElement>) {
@@ -190,48 +252,83 @@ export function DocumentsPage() {
     }
   }
 
+  async function resolveTargetSubjectForFiles(firstFile: File) {
+    let targetSubjectId = uploadSubjectId;
+    let subjectName = subjects.find((item) => item.id === targetSubjectId)?.name ?? "";
+    let autoCreatedSubjectId: string | null = null;
+
+    if (!targetSubjectId) {
+      const detection =
+        detectedSubject ?? (await detectSubjectFromFile(firstFile, subjects)).detection;
+      if (detection.matched_subject_id) {
+        targetSubjectId = detection.matched_subject_id;
+        subjectName =
+          subjects.find((item) => item.id === targetSubjectId)?.name ??
+          detection.suggested_subject_name;
+      } else {
+        const created = await createSubject({
+          name: detection.suggested_subject_name,
+          description: `Lĩnh vực: ${detection.field}`,
+        });
+        targetSubjectId = created.id;
+        subjectName = created.name;
+        autoCreatedSubjectId = created.id;
+      }
+    }
+
+    return { targetSubjectId, subjectName, autoCreatedSubjectId };
+  }
+
   async function handleUploadSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedFile) {
-      setUploadError("Vui lòng chọn tệp PDF hoặc TXT để tải lên.");
+    if (selectedFiles.length === 0) {
+      setUploadError("Vui lòng chọn ít nhất một tệp PDF, TXT hoặc ảnh.");
       return;
     }
-    const fileError = validateDocumentFile(selectedFile);
-    if (fileError) {
-      setUploadError(fileError);
+    const batchError = validateDocumentBatch(selectedFiles);
+    if (batchError) {
+      setUploadError(batchError);
       return;
     }
     setUploadError("");
     setUploading(true);
     let autoCreatedSubjectId: string | null = null;
     try {
-      let targetSubjectId = uploadSubjectId;
-      let subjectName = subjects.find((item) => item.id === targetSubjectId)?.name ?? "";
+      const firstFile = selectedFiles[0]!;
+      const resolved = await resolveTargetSubjectForFiles(firstFile);
+      autoCreatedSubjectId = resolved.autoCreatedSubjectId;
 
-      if (!targetSubjectId) {
-        const detection =
-          detectedSubject ?? (await detectSubjectFromFile(selectedFile, subjects)).detection;
-        if (detection.matched_subject_id) {
-          targetSubjectId = detection.matched_subject_id;
-          subjectName =
-            subjects.find((item) => item.id === targetSubjectId)?.name ??
-            detection.suggested_subject_name;
-        } else {
-          const created = await createSubject({
-            name: detection.suggested_subject_name,
-            description: `Lĩnh vực: ${detection.field}`,
+      let lastSuccess: DocumentWithSubject | null = null;
+      let failedCount = 0;
+      for (let i = 0; i < selectedFiles.length; i++) {
+        const file = selectedFiles[i]!;
+        setUploadProgress((cur) => cur.map((it, idx) => (idx === i ? { ...it, status: "uploading", progress: 5 } : it)));
+        try {
+          const uploaded = await uploadSubjectDocument(resolved.targetSubjectId, file, {
+            storage: storageProvider,
+            onProgress: (p) => setUploadProgress((cur) => cur.map((it, idx) => (idx === i ? { ...it, status: "uploading", progress: p } : it))),
           });
-          targetSubjectId = created.id;
-          subjectName = created.name;
-          autoCreatedSubjectId = created.id;
+          lastSuccess = { ...uploaded, subject_name: resolved.subjectName || "Môn học" };
+          setUploadProgress((cur) => cur.map((it, idx) => (idx === i ? { ...it, status: "done", progress: 100 } : it)));
+        } catch (fileCause) {
+          failedCount += 1;
+          const message = isAxiosError(fileCause) ? formatDocumentUploadError(fileCause) : fileCause instanceof Error ? fileCause.message : "Không thể tải tệp lên.";
+          setUploadProgress((cur) => cur.map((it, idx) => (idx === i ? { ...it, status: "error", error: message } : it)));
+          if (selectedFiles.length === 1) throw fileCause;
         }
       }
 
-      const uploaded = await uploadSubjectDocument(targetSubjectId, selectedFile);
-      setLastUploaded({ ...uploaded, subject_name: subjectName || "Môn học" });
-      setUploadOpen(false);
-      setSelectedFile(null);
+      if (lastSuccess) {
+        setLastUploaded(lastSuccess);
+      }
       await load();
+      if (failedCount === 0) {
+        setUploadOpen(false);
+        setSelectedFiles([]);
+        setUploadProgress([]);
+      } else {
+        setUploadError(`Đã tải xong ${selectedFiles.length - failedCount}/${selectedFiles.length} tệp; ${failedCount} tệp gặp lỗi.`);
+      }
     } catch (cause) {
       if (autoCreatedSubjectId) {
         await deleteSubject(autoCreatedSubjectId).catch(() => {});
@@ -248,11 +345,73 @@ export function DocumentsPage() {
     }
   }
 
+  async function handleImportFromDrive(items: GoogleDriveImportItem[]) {
+    if (items.length === 0) return;
+    setDriveImporting(true);
+    setError("");
+    try {
+      const explicitSubjectId = uploadSubjectId || subjectFilter || "";
+      const imported = explicitSubjectId
+        ? await importGoogleDriveDocuments(explicitSubjectId, items)
+        : await importGoogleDriveDocumentsAuto(items);
+      const updatedSubjects = await fetchSubjects();
+      setSubjects(updatedSubjects);
+      const subjectNameById = new Map(updatedSubjects.map((s) => [s.id, s.name]));
+      if (imported[0]) {
+        const subjectName = subjectNameById.get(imported[0].subject_id) ?? "Môn học";
+        setLastUploaded({ ...imported[0], subject_name: subjectName });
+      }
+      const uniqueSubjectIds = new Set(imported.map((doc) => doc.subject_id));
+      const resolvedName = imported[0] ? subjectNameById.get(imported[0].subject_id) ?? "Môn học" : "Môn học";
+      setDriveBanner({
+        tone: "success",
+        message: uniqueSubjectIds.size === 1
+          ? `Đã nhập ${imported.length} tài liệu từ Google Drive vào môn “${resolvedName}”.`
+          : `Đã nhập ${imported.length} tài liệu từ Google Drive và tự phân loại môn học.`,
+      });
+      setDrivePickerOpen(false);
+      setUploadOpen(false);
+      await load();
+    } catch (cause) {
+      setDriveBanner({ tone: "error", message: extractApiError(cause).message });
+    } finally {
+      setDriveImporting(false);
+    }
+  }
+
+  async function handleCreateSubjectForMove(name: string): Promise<Subject> {
+    const created = await createSubject({ name, description: null });
+    setSubjects((current) => [created, ...current]);
+    return created;
+  }
+
+  async function handleConfirmMoveSubject(targetSubjectId: string) {
+    if (!moving) return;
+    setMoveBusy(true);
+    setMoveError("");
+    try {
+      const updated = await updateDocumentSubject(moving.id, targetSubjectId);
+      const targetName = subjects.find((s) => s.id === targetSubjectId)?.name ?? "Môn học";
+      if (lastUploaded?.id === updated.id) setLastUploaded({ ...updated, subject_name: targetName });
+      setMoving(null);
+      setDriveBanner({ tone: "success", message: `Đã chuyển “${updated.title}” sang môn “${targetName}”.` });
+      await load();
+    } catch (cause) {
+      setMoveError(extractApiError(cause).message);
+    } finally {
+      setMoveBusy(false);
+    }
+  }
+
   async function showContent(doc: DocumentWithSubject) {
     setPreviewing(doc);
     setPreviewOpen(true);
     setContent("");
     setContentError("");
+    if (isImageFileType(doc.file_type) || doc.file_type === "PDF") {
+      setContentLoading(false);
+      return;
+    }
     setContentLoading(true);
     try {
       setContent(await fetchDocumentContent(doc.id));
@@ -282,9 +441,23 @@ export function DocumentsPage() {
   return (
     <PageLayout
       title="Tài liệu học tập"
-      description="Tải lên giáo trình PDF/TXT, xem nội dung trích xuất và tạo bộ đề ôn tập bằng AI."
+      description="Tải lên giáo trình PDF, TXT hoặc ảnh (tối đa 20 tệp/lần, 50 MB/tệp), kết nối Google Drive và tạo đề AI."
       action={
         <>
+          {drive.status?.configured && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (drive.status?.connected) {
+                  setDrivePickerOpen(true);
+                } else {
+                  void drive.connect("/documents");
+                }
+              }}
+            >
+              <Cloud /> {drive.status.connected ? "Chọn từ Drive" : "Kết nối Drive"}
+            </Button>
+          )}
           <Button asChild variant="outline">
             <Link to="/quiz-generator">
               <Sparkles /> Tạo đề AI
@@ -296,10 +469,26 @@ export function DocumentsPage() {
         </>
       }
     >
+      {driveBanner && (
+        <div
+          role={driveBanner.tone === "error" ? "alert" : "status"}
+          className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-sm ${
+            driveBanner.tone === "error"
+              ? "border-destructive/30 bg-destructive/10 text-destructive"
+              : "border-success/30 bg-success/10 text-success"
+          }`}
+        >
+          <span>{driveBanner.message}</span>
+          <button type="button" onClick={() => setDriveBanner(null)} className="text-xs underline">
+            Đóng
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Tổng tài liệu" value={String(documents.length)} note={`Trên ${subjects.length} môn học`} icon={FolderOpen} />
         <StatCard label="Tài liệu PDF" value={String(pdfCount)} note="Giáo trình, slide, đề cương" icon={FileText} tone="info" />
-        <StatCard label="Ghi chú TXT" value={String(txtCount)} note="Văn bản thuần UTF-8" icon={CalendarDays} tone="success" />
+        <StatCard label="Tài liệu ảnh" value={String(imageCount)} note="PNG, JPG, WEBP — AI đọc trực tiếp" icon={ImageIcon} tone="success" />
       </div>
 
       {lastUploaded && (
@@ -309,7 +498,9 @@ export function DocumentsPage() {
               Đã tải lên “{lastUploaded.title}” ({lastUploaded.subject_name})
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Hệ thống đã trích xuất văn bản. Bạn có thể tạo ngay bộ câu hỏi ôn tập từ tài liệu này.
+              {isImageFileType(lastUploaded.file_type)
+                ? "AI có thể đọc trực tiếp chữ, sơ đồ và công thức trong ảnh này."
+                : "Hệ thống đã sẵn sàng để xem nội dung và tạo bộ câu hỏi ôn tập từ tài liệu này."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -363,6 +554,7 @@ export function DocumentsPage() {
               <option value="">Mọi định dạng</option>
               <option value="PDF">PDF</option>
               <option value="TXT">TXT</option>
+              <option value="IMAGE">Ảnh (PNG/JPG/WEBP)</option>
             </select>
           </div>
         </div>
@@ -385,7 +577,7 @@ export function DocumentsPage() {
             <FileText className="mx-auto size-9 text-muted-foreground" />
             <h2 className="mt-3 font-semibold text-ink">Chưa có tài liệu nào</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Tải lên tệp PDF hoặc TXT (tối đa 10 MB). AI sẽ tự nhận diện và tạo môn học phù hợp nếu bạn chưa có.
+              Tải lên PDF, TXT hoặc ảnh PNG/JPG/WEBP (tối đa 50 MB/tệp). AI sẽ tự nhận diện và tạo môn học phù hợp.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button onClick={openUploadDialog}>
@@ -406,7 +598,7 @@ export function DocumentsPage() {
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {documents.length === 0
-                ? "Tải lên tệp PDF hoặc TXT (tối đa 10 MB) để trích xuất nội dung và tạo đề thi AI."
+                ? "Tải lên PDF, TXT hoặc ảnh (tối đa 20 tệp/lần, 50 MB/tệp) để AI đọc và tạo đề thi."
                 : "Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc môn học."}
             </p>
             {documents.length === 0 && (
@@ -416,139 +608,31 @@ export function DocumentsPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-sm">
-              <thead>
-                <tr className="border-b text-xs text-muted-foreground">
-                  <th className="px-3 py-3 font-medium">Tài liệu</th>
-                  <th className="px-3 py-3 font-medium">Môn học</th>
-                  <th className="px-3 py-3 font-medium">Định dạng</th>
-                  <th className="px-3 py-3 font-medium">Dung lượng</th>
-                  <th className="px-3 py-3 font-medium">Ngày tải</th>
-                  <th className="px-3 py-3 text-right font-medium">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filtered.map((doc) => (
-                  <tr key={doc.id}>
-                    <td className="px-3 py-4">
-                      <div className="flex items-center gap-3">
-                        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-primary">
-                          <FileText className="size-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="max-w-64 truncate font-medium text-ink" title={doc.file_name}>
-                            {doc.title}
-                          </p>
-                          <p className="max-w-64 truncate text-xs text-muted-foreground">
-                            {doc.file_name}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-4">
-                      <Link
-                        to="/subjects/$id"
-                        params={{ id: doc.subject_id }}
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        {doc.subject_name}
-                      </Link>
-                    </td>
-                    <td className="px-3 py-4">
-                      <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
-                        {doc.file_type}
-                      </span>
-                    </td>
-                    <td className="px-3 py-4 text-muted-foreground">
-                      {formatFileSize(doc.file_size)}
-                    </td>
-                    <td className="px-3 py-4 text-muted-foreground">
-                      {new Date(doc.created_at).toLocaleDateString("vi-VN")}
-                    </td>
-                    <td className="px-3 py-4">
-                      <div className="flex justify-end gap-1">
-                        <Button asChild size="sm" variant="outline">
-                          <Link
-                            to="/quiz-generator"
-                            search={{ subjectId: doc.subject_id, documentId: doc.id }}
-                          >
-                            <Sparkles /> Tạo đề AI
-                          </Link>
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Xem nội dung ${doc.title}`}
-                          title="Xem nội dung trích xuất"
-                          onClick={() => void showContent(doc)}
-                        >
-                          <Eye />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Xóa ${doc.title}`}
-                          title="Xóa tài liệu"
-                          onClick={() => {
-                            setDeleteError("");
-                            setDeleting(doc);
-                          }}
-                        >
-                          <Trash2 className="text-destructive" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <DocumentsTable documents={filtered} onPreview={(doc) => void showContent(doc)} onChangeSubject={(doc) => { setMoveError(""); setMoving(doc); }} onDelete={(doc) => { setDeleteError(""); setDeleting(doc); }} />
         )}
       </SectionCard>
 
       <DocumentUploadDialog
-        open={uploadOpen}
-        onOpenChange={setUploadOpen}
-        subjects={subjects}
-        uploadSubjectId={uploadSubjectId}
-        onChangeSubjectId={setUploadSubjectId}
-        selectedFile={selectedFile}
-        onSelectFile={(file) => {
-          void handleSelectUploadFile(file);
-        }}
-        uploading={uploading}
-        uploadError={uploadError}
+        open={uploadOpen} onOpenChange={setUploadOpen} subjects={subjects}
+        uploadSubjectId={uploadSubjectId} onChangeSubjectId={setUploadSubjectId}
+        selectedFiles={selectedFiles} onAddFiles={(files) => void handleAddFiles(files)} onRemoveFile={handleRemoveFile}
+        uploading={uploading} uploadProgress={uploadProgress} uploadError={uploadError}
         onSubmitUpload={(event) => void handleUploadSubmit(event)}
-        creatingSubject={creatingSubject}
-        onToggleCreatingSubject={(next) => {
-          setUploadError("");
-          setCreatingSubject(next);
+        creatingSubject={creatingSubject} onToggleCreatingSubject={(next) => { setUploadError(""); setCreatingSubject(next); }}
+        newSubjectName={newSubjectName} onChangeNewSubjectName={setNewSubjectName}
+        creatingSubjectBusy={creatingSubjectBusy} onSubmitNewSubject={(event) => void handleCreateInlineSubject(event)}
+        detectingSubject={detectingSubject} detectedSubject={detectedSubject}
+        storageProvider={storageProvider} onChangeStorageProvider={setStorageProvider}
+        driveStatus={drive.status} onConnectDrive={() => void drive.connect("/documents")}
+        onOpenDrivePicker={() => {
+          setUploadOpen(false);
+          setDrivePickerOpen(true);
         }}
-        newSubjectName={newSubjectName}
-        onChangeNewSubjectName={setNewSubjectName}
-        creatingSubjectBusy={creatingSubjectBusy}
-        onSubmitNewSubject={(event) => void handleCreateInlineSubject(event)}
-        detectingSubject={detectingSubject}
-        detectedSubject={detectedSubject}
       />
-
-      <DocumentPreviewDialog
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
-        previewing={previewing}
-        content={content}
-        contentLoading={contentLoading}
-        contentError={contentError}
-      />
-
-      <DocumentDeleteDialog
-        deleting={deleting}
-        deleteBusy={deleteBusy}
-        deleteError={deleteError}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => void confirmDelete()}
-      />
+      <GoogleDrivePickerDialog open={drivePickerOpen} onOpenChange={setDrivePickerOpen} driveStatus={drive.status} busy={driveImporting} onConfirm={(items) => void handleImportFromDrive(items)} />
+      <DocumentPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} previewing={previewing} content={content} contentLoading={contentLoading} contentError={contentError} />
+      <DocumentMoveSubjectDialog moving={moving} subjects={subjects} busy={moveBusy} error={moveError} onCancel={() => setMoving(null)} onConfirm={(targetId) => void handleConfirmMoveSubject(targetId)} onCreateSubject={handleCreateSubjectForMove} />
+      <DocumentDeleteDialog deleting={deleting} deleteBusy={deleteBusy} deleteError={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void confirmDelete()} />
     </PageLayout>
   );
 }

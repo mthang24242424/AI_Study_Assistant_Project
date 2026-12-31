@@ -6,9 +6,9 @@
 | Tên dự án | Hệ thống Trợ lý ôn thi thông minh tích hợp AI |
 | Tên tài liệu | System Architecture Document |
 | Tên file | `ARCHITECTURE.md` |
-| Phiên bản | 1.2 |
+| Phiên bản | 1.3 |
 | Trạng thái | Bản thiết kế cập nhật, đang triển khai |
-| Tài liệu liên quan | SRS phiên bản 1.3 |
+| Tài liệu liên quan | SRS phiên bản 1.4 |
 | Loại hệ thống | Ứng dụng Web – đồ án môn học cá nhân |
 
 ---
@@ -20,6 +20,7 @@
 | 1.0 | Xây dựng kiến trúc tổng thể, kiến trúc Frontend/Backend, luồng nghiệp vụ, tích hợp AI, bảo mật và triển khai dựa trên SRS 1.1. |
 | 1.1 | Đồng bộ với SRS 1.2; chốt JWT cookie/CSRF, chính sách xóa bảo toàn lịch sử, AI preview, snapshot review, storage và PDFBox. |
 | 1.2 | Đồng bộ với SRS 1.3; bổ sung cơ chế auto-batching 2 đợt cho đề 26–60 câu (tối ưu Gemini Free Tier), nâng trần văn bản nguồn lên 60.000 ký tự, `GEMINI_TIMEOUT=PT90S`, `maxOutputTokens=32768`, và luồng sinh thêm câu hỏi nối vào bộ đề đã có bằng `targetQuizId` trong JSONB preview (không đổi schema DB). |
+| 1.3 | Đồng bộ với SRS 1.4; mở rộng hỗ trợ ảnh (`PNG`, `JPG`, `WEBP`), upload đa tệp (≤20 tệp/đợt), dán ảnh `Ctrl+V`, streaming I/O ≤50 MB/tệp qua `DocumentContentResolver`, module `googledrive` tích hợp Google Drive OAuth 2 chiều (mã hóa token AES-256-GCM, `state` ký HMAC-SHA256 dùng một lần), AI đa phương thức nhiều tệp qua `GeminiFileService` streaming và `GeminiClient.generateFromFiles`. |
 
 # 1. Giới thiệu
 
@@ -42,8 +43,8 @@ Hệ thống hỗ trợ một người học quản lý không gian học tập 
 
 - Đăng ký, đăng nhập và đăng xuất.
 - Quản lý môn học.
-- Tải lên, lưu trữ, trích xuất nội dung và quản lý tài liệu PDF/TXT.
-- Sinh câu hỏi trắc nghiệm từ tài liệu bằng AI.
+- Tải lên, lưu trữ (máy chủ cục bộ hoặc Google Drive cá nhân), trích xuất nội dung và quản lý tối đa 20 tệp/đợt (`PDF`, `TXT`, `PNG`, `JPG`, `WEBP`; ≤50 MB/tệp, hỗ trợ kéo-thả và dán ảnh `Ctrl+V`).
+- Sinh câu hỏi trắc nghiệm từ một hoặc nhiều tài liệu (`PDF`, `TXT`, ảnh) bằng AI đa phương thức.
 - Kiểm tra, xem trước, chỉnh sửa và xác nhận lưu bộ đề.
 - Quản lý bộ đề và câu hỏi.
 - Làm bài thi thử, lưu đáp án, nộp bài và chấm điểm.
@@ -51,7 +52,7 @@ Hệ thống hỗ trợ một người học quản lý không gian học tập 
 - Thống kê tiến độ học tập.
 - Xuất bộ đề ra PDF.
 
-Các chức năng ngoài phạm vi phiên bản 1.2 gồm hệ thống lớp học nhiều người dùng, vai trò giáo viên/quản trị viên, giám sát thi bằng camera, thanh toán, đồng bộ Google Drive/OneDrive, RAG chatbot hỏi đáp tự do, Flashcard và Study Streak.
+Các chức năng ngoài phạm vi phiên bản 1.3 gồm hệ thống lớp học nhiều người dùng, vai trò giáo viên/quản trị viên, giám sát thi bằng camera, thanh toán, đồng bộ OneDrive, định dạng `.docx`/`.pptx`/`.zip`, Flashcard và Study Streak.
 
 ## 1.3. Đối tượng sử dụng và nguyên tắc dữ liệu
 

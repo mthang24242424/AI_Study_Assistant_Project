@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, EyeOff } from "lucide-react";
+import { MathFigure } from "@/components/ui/MathFigure";
 import { OPTION_KEYS, type DraftQuestion } from "@/components/pages/PdfExportEditorPanels";
 import {
   ALIGN_CLASS,
@@ -138,6 +139,12 @@ export function PdfQuestionBlock({
           className={`${wordFormat.boldQuestions ? "font-semibold" : "font-normal"} text-[#111827] ${ALIGN_CLASS[question.align]}`}
         />
       </div>
+
+      {question.figure && (
+        <div className="my-2 pl-[19px]">
+          <MathFigure figure={question.figure} />
+        </div>
+      )}
 
       <div
         className={`mt-[6px] pl-[19px] ${twoColumn ? "grid grid-cols-1 gap-x-[21px] gap-y-[4px] sm:grid-cols-2" : "space-y-[4px]"}`}

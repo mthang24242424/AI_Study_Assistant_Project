@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -10,13 +10,24 @@ import {
   type QuizSourceMode,
 } from "@/components/pages/QuizGenerationComponents";
 import { QuizPreviewSection } from "@/components/pages/QuizPreviewSection";
+import { QuizGenerationProgressPanel } from "@/components/pages/QuizGenerationProgressPanel";
+import {
+  GoogleDrivePickerDialog,
+  useGoogleDriveStatus,
+} from "@/components/pages/GoogleDrivePickerDialog";
+import { useQuizGenerationProgress } from "@/hooks/useQuizGenerationProgress";
 import {
   fetchDocumentContent,
   fetchSubjectDocuments,
+  importGoogleDriveDocuments,
+  importGoogleDriveDocumentsAuto,
   uploadSubjectDocument,
 } from "@/lib/document-api";
 import {
   formatDocumentUploadError,
+  MAX_UPLOAD_BATCH_FILES,
+  stripDocumentExtension,
+  validateDocumentBatch,
   validateDocumentFile,
 } from "@/lib/document-helpers";
 import {
@@ -31,7 +42,11 @@ import { extractApiError } from "@/lib/api-client";
 import { confirmQuizPreview, generateQuizPreview } from "@/lib/quiz-generation-api";
 import { loadStudyPreferences } from "@/lib/study-preferences";
 import { createSubject, deleteSubject, fetchSubjects } from "@/lib/subject-api";
-import type { StudyDocument } from "@/types/document";
+import type {
+  DocumentStorageProvider,
+  GoogleDriveImportItem,
+  StudyDocument,
+} from "@/types/document";
 import type { Subject } from "@/types/subject";
 import type {
   GeneratedQuestion,
@@ -42,10 +57,6 @@ import type {
 
 const MAX_AI_CHARS = 60_000;
 
-function stripFileExtension(name: string): string {
-  return name.replace(/\.(pdf|txt)$/i, "").trim();
-}
-
 export function QuizGeneratorPage({
   initialSubjectId,
   initialDocumentId,
@@ -53,6 +64,7 @@ export function QuizGeneratorPage({
   initialSubjectId?: string | undefined;
   initialDocumentId?: string | undefined;
 } = {}) {
+  const drive = useGoogleDriveStatus();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [documents, setDocuments] = useState<StudyDocument[]>([]);
@@ -62,12 +74,17 @@ export function QuizGeneratorPage({
   const [sourceMode, setSourceMode] = useState<QuizSourceMode>(
     initialDocumentId ? "document" : initialSubjectId ? "document" : "upload",
   );
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [draggingFile, setDraggingFile] = useState(false);
+  const [storageProvider, setStorageProvider] = useState<DocumentStorageProvider>("LOCAL");
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [driveImporting, setDriveImporting] = useState(false);
   const [detectingSubject, setDetectingSubject] = useState(false);
   const [detectedSubject, setDetectedSubject] = useState<SubjectDetectionResult | null>(null);
   const [creatingSuggestedSubject, setCreatingSuggestedSubject] = useState(false);
-  const [documentId, setDocumentId] = useState(initialDocumentId ?? "");
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>(
+    initialDocumentId ? [initialDocumentId] : [],
+  );
   const [sourceText, setSourceText] = useState("");
   const [focusTopic, setFocusTopic] = useState("");
   const [detectedHeadings, setDetectedHeadings] = useState<string[]>([]);
@@ -87,12 +104,14 @@ export function QuizGeneratorPage({
   const [generatedCount, setGeneratedCount] = useState(0);
   const [savedQuiz, setSavedQuiz] = useState<SavedQuiz | null>(null);
   const [currentPage, setCurrentPage] = useState(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const {
+    progress: generationProgress, elapsedSeconds, start: startProgress,
+    pushClientStep, handleEvent: handleProgressEvent, reset: resetProgress,
+  } = useQuizGenerationProgress();
 
-  const selectedDocument = useMemo(
-    () => documents.find((item) => item.id === documentId) ?? null,
-    [documents, documentId],
-  );
   const textLength = Array.from(sourceText.trim()).length;
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   useEffect(() => {
     let active = true;
@@ -122,29 +141,26 @@ export function QuizGeneratorPage({
   useEffect(() => {
     if (!subjectId) {
       setDocuments([]);
-      setDocumentId("");
+      setSelectedDocumentIds([]);
       return;
     }
     let active = true;
     setDocumentsLoading(true);
-    setDocumentId((current) =>
-      initialDocumentId && subjectId === initialSubjectId
-        ? initialDocumentId
-        : current === initialDocumentId
-          ? current
-          : "",
-    );
     fetchSubjectDocuments(subjectId)
       .then((items) => {
         if (!active) return;
         setDocuments(items);
         if (initialDocumentId && items.some((item) => item.id === initialDocumentId)) {
           setSourceMode("document");
-          setDocumentId(initialDocumentId);
+          setSelectedDocumentIds([initialDocumentId]);
           const matched = items.find((item) => item.id === initialDocumentId);
           if (matched) {
             setTitle((current) => current || `Ôn tập: ${matched.title}`.slice(0, 200));
           }
+        } else {
+          setSelectedDocumentIds((current) =>
+            current.filter((id) => items.some((item) => item.id === id)),
+          );
         }
       })
       .catch((cause: unknown) => {
@@ -158,50 +174,105 @@ export function QuizGeneratorPage({
     };
   }, [subjectId, initialDocumentId, initialSubjectId]);
 
-  async function processSelectedFile(file: File | null) {
+  async function processIncomingFiles(incoming: File[]) {
     setPageError("");
     setTrimmedNotice("");
-    setSelectedFile(file);
-    setDetectedSubject(null);
-    setDetectedHeadings([]);
-    if (!file) return;
-    if (!title.trim()) {
-      setTitle(stripFileExtension(file.name).slice(0, 200));
-    }
-    const fileError = validateDocumentFile(file);
-    if (fileError) {
-      setPageError(fileError);
+    if (incoming.length === 0) return;
+    const combined = [...selectedFiles, ...incoming];
+    if (combined.length > MAX_UPLOAD_BATCH_FILES) {
+      setPageError(`Chỉ có thể chọn tối đa ${MAX_UPLOAD_BATCH_FILES} tệp mỗi lần tạo đề.`);
       return;
     }
-    if (file.name.toLowerCase().endsWith(".txt")) {
-      file.text().then((txt) => setDetectedHeadings(extractDocumentHeadings(txt))).catch(() => {});
+    const invalidMsg = incoming.map((file) => validateDocumentFile(file)).find(Boolean);
+    if (invalidMsg) {
+      setPageError(invalidMsg);
+      return;
     }
-    setDetectingSubject(true);
-    try {
-      const { detection } = await detectSubjectFromFile(file, subjects);
-      setDetectedSubject(detection);
-      if (detection.matched_subject_id) {
-        setSubjectId(detection.matched_subject_id);
+
+    setSelectedFiles(combined);
+    const firstFile = incoming[0]!;
+    if (!title.trim()) {
+      setTitle(
+        (combined.length > 1
+          ? `Ôn tập: ${stripDocumentExtension(combined[0]!.name)} (+${combined.length - 1} tệp)`
+          : stripDocumentExtension(firstFile.name)
+        ).slice(0, 200),
+      );
+    }
+    if (combined.length === 1 && firstFile.name.toLowerCase().endsWith(".txt")) {
+      firstFile.text().then((txt) => setDetectedHeadings(extractDocumentHeadings(txt))).catch(() => {});
+    }
+    if (selectedFiles.length === 0) {
+      setDetectingSubject(true);
+      try {
+        const { detection } = await detectSubjectFromFile(firstFile, subjects);
+        setDetectedSubject(detection);
+        if (detection.matched_subject_id) {
+          setSubjectId(detection.matched_subject_id);
+        }
+      } catch {
+        // Manual subject selection stays available.
+      } finally {
+        setDetectingSubject(false);
       }
-    } catch {
-      // Detection failure should not block manual selection.
-    } finally {
-      setDetectingSubject(false);
     }
   }
 
-  async function onFileSelected(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0] ?? null;
-    event.currentTarget.value = "";
-    await processSelectedFile(file);
+  function removeSelectedFile(index: number) {
+    setSelectedFiles((current) => {
+      const next = current.filter((_, idx) => idx !== index);
+      if (next.length === 0) {
+        setDetectedSubject(null);
+        setDetectedHeadings([]);
+      }
+      return next;
+    });
   }
 
-  function onFileDrop(event: DragEvent<HTMLButtonElement>) {
+  async function onFilesSelected(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    await processIncomingFiles(files);
+  }
+
+  function onFilesDrop(event: DragEvent<HTMLButtonElement>) {
     event.preventDefault();
     setDraggingFile(false);
     if (generating) return;
-    const file = event.dataTransfer.files?.[0] ?? null;
-    if (file) void processSelectedFile(file);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length > 0) void processIncomingFiles(files);
+  }
+
+  async function handleImportFromDrive(items: GoogleDriveImportItem[]) {
+    if (items.length === 0) return;
+    setDriveImporting(true);
+    setPageError("");
+    try {
+      const imported = subjectId
+        ? await importGoogleDriveDocuments(subjectId, items)
+        : await importGoogleDriveDocumentsAuto(items);
+      if (!subjectId) {
+        const refreshedSubjects = await fetchSubjects();
+        setSubjects(refreshedSubjects);
+        if (imported[0]) {
+          setSubjectId(imported[0].subject_id);
+        }
+      }
+      setDocuments((current) => [
+        ...imported,
+        ...current.filter((item) => !imported.some((imp) => imp.id === item.id)),
+      ]);
+      setSelectedDocumentIds(imported.map((item) => item.id));
+      if (!title.trim() && imported[0]) {
+        setTitle(`Ôn tập: ${imported[0].title}`.slice(0, 200));
+      }
+      setSourceMode("document");
+      setDrivePickerOpen(false);
+    } catch (cause) {
+      setPageError(extractApiError(cause).message);
+    } finally {
+      setDriveImporting(false);
+    }
   }
 
   async function handleCreateSuggestedSubject() {
@@ -223,166 +294,196 @@ export function QuizGeneratorPage({
     }
   }
 
+  function handleToggleDocument(id: string) {
+    setPageError("");
+    setSelectedDocumentIds((current) => {
+      if (current.includes(id)) {
+        return current.filter((item) => item !== id);
+      }
+      if (current.length >= MAX_UPLOAD_BATCH_FILES) {
+        setPageError(`Chỉ có thể chọn tối đa ${MAX_UPLOAD_BATCH_FILES} tài liệu mỗi lần.`);
+        return current;
+      }
+      const next = [...current, id];
+      const picked = documents.find((doc) => doc.id === id);
+      if (picked && !title.trim()) {
+        setTitle(`Ôn tập: ${picked.title}`.slice(0, 200));
+      }
+      if (next.length === 1 && picked?.file_type === "TXT") {
+        fetchDocumentContent(id)
+          .then((text) => setDetectedHeadings(extractDocumentHeadings(text)))
+          .catch(() => {});
+      } else {
+        setDetectedHeadings([]);
+      }
+      return next;
+    });
+  }
+
+  function applyPreview(result: QuizPreview) {
+    setPreview(result);
+    setQuestions(result.questions);
+    setGeneratedCount(result.questions.length);
+    setCurrentPage(0);
+  }
+
   async function handleGenerate() {
     setPageError("");
     setTrimmedNotice("");
-
-    if (sourceMode === "upload" && !selectedFile) {
-      setPageError("Vui lòng chọn tệp PDF hoặc TXT từ máy.");
-      return;
-    }
-    if (sourceMode === "upload" && selectedFile) {
-      const fileError = validateDocumentFile(selectedFile);
-      if (fileError) {
-        setPageError(fileError);
-        return;
-      }
-    }
-    if (sourceMode === "document") {
-      if (!subjectId) {
-        setPageError("Vui lòng chọn môn học.");
-        return;
-      }
-      if (!documentId) {
-        setPageError("Vui lòng chọn tài liệu nguồn.");
-        return;
-      }
-    }
-    if (sourceMode === "text") {
-      if (!subjectId) {
-        setPageError("Vui lòng chọn môn học.");
-        return;
-      }
-      if (textLength < 150 || textLength > MAX_AI_CHARS) {
-        setPageError("Văn bản nguồn phải có từ 150 đến 60.000 ký tự sau khi chuẩn hóa.");
-        return;
-      }
+    if (sourceMode === "upload") {
+      if (selectedFiles.length === 0) { setPageError("Vui lòng chọn ít nhất một tệp PDF, TXT hoặc ảnh từ máy."); return; }
+      const batchError = validateDocumentBatch(selectedFiles);
+      if (batchError) { setPageError(batchError); return; }
+    } else if (sourceMode === "document") {
+      if (!subjectId) { setPageError("Vui lòng chọn môn học."); return; }
+      if (selectedDocumentIds.length === 0) { setPageError("Vui lòng chọn ít nhất một tài liệu nguồn."); return; }
+    } else if (sourceMode === "text") {
+      if (!subjectId) { setPageError("Vui lòng chọn môn học."); return; }
+      if (textLength < 150 || textLength > MAX_AI_CHARS) { setPageError("Văn bản nguồn phải có từ 150 đến 60.000 ký tự sau khi chuẩn hóa."); return; }
     }
 
+    const firstDoc = documents.find((item) => item.id === selectedDocumentIds[0]);
     const effectiveTitle =
       title.trim() ||
-      (selectedFile ? stripFileExtension(selectedFile.name).slice(0, 200) : "") ||
-      (selectedDocument ? `Ôn tập: ${selectedDocument.title}`.slice(0, 200) : "");
-    if (!effectiveTitle) {
-      setPageError("Vui lòng nhập tiêu đề bộ đề.");
-      return;
-    }
-    if (!title.trim()) {
-      setTitle(effectiveTitle);
-    }
+      (selectedFiles[0] ? stripDocumentExtension(selectedFiles[0].name).slice(0, 200) : "") ||
+      (firstDoc ? `Ôn tập: ${firstDoc.title}`.slice(0, 200) : "");
+    if (!effectiveTitle) { setPageError("Vui lòng nhập tiêu đề bộ đề."); return; }
+    if (!title.trim()) setTitle(effectiveTitle);
+
+    const sourceSummary =
+      sourceMode === "upload"
+        ? selectedFiles.length === 1
+          ? selectedFiles[0]!.name
+          : `${selectedFiles.length} tệp tải lên`
+        : sourceMode === "document"
+          ? selectedDocumentIds.length === 1 && firstDoc
+            ? firstDoc.title
+            : `${selectedDocumentIds.length} tài liệu đã chọn`
+          : `Văn bản (${textLength.toLocaleString("vi-VN")} ký tự)`;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    startProgress({
+      title: effectiveTitle,
+      difficulty,
+      targetQuestions: numberOfQuestions,
+      sourceSummary,
+      initialMessage:
+        sourceMode === "upload"
+          ? "Đang chuẩn bị tải tệp lên máy chủ…"
+          : "Đang kết nối máy chủ AI để bắt đầu tạo đề…",
+    });
 
     setGenerating(true);
     let autoCreatedSubjectId: string | null = null;
     try {
       let targetSubjectId = subjectId;
-      let rawText = "";
-
-      if (sourceMode === "upload" && selectedFile) {
+      if (sourceMode === "upload" && selectedFiles.length > 0) {
         if (!targetSubjectId) {
-          const detection =
-            detectedSubject ?? (await detectSubjectFromFile(selectedFile, subjects)).detection;
+          pushClientStep("PREPARING", "Đang nhận diện môn học từ tài liệu…", 2);
+          const detection = detectedSubject ?? (await detectSubjectFromFile(selectedFiles[0]!, subjects)).detection;
           if (detection.matched_subject_id) {
             targetSubjectId = detection.matched_subject_id;
           } else {
-            const created = await createSubject({
-              name: detection.suggested_subject_name,
-              description: `Lĩnh vực: ${detection.field}`,
-            });
+            const created = await createSubject({ name: detection.suggested_subject_name, description: `Lĩnh vực: ${detection.field}` });
             targetSubjectId = created.id;
             autoCreatedSubjectId = created.id;
             setSubjects((current) => [created, ...current]);
           }
           setSubjectId(targetSubjectId);
         }
-
-        const uploaded = await uploadSubjectDocument(targetSubjectId, selectedFile);
-        setDocuments((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
-        setDocumentId(uploaded.id);
-        const isPdfUpload = uploaded.file_type === "PDF";
-        if (isPdfUpload) {
-          const result = await generateQuizPreview({
-            subjectId: targetSubjectId,
-            documentId: uploaded.id,
-            ...(focusTopic.trim() ? { focus: focusTopic.trim() } : {}),
-            numberOfQuestions,
-            difficulty,
-          });
-          setPreview(result);
-          setQuestions(result.questions);
-          setGeneratedCount(result.questions.length);
-          setCurrentPage(0);
-          return;
+        const uploadedDocs: StudyDocument[] = [];
+        for (let i = 0; i < selectedFiles.length; i++) {
+          const file = selectedFiles[i]!;
+          pushClientStep(
+            "UPLOADING_FILES",
+            `Đang tải tệp ${i + 1}/${selectedFiles.length}: “${file.name}” lên hệ thống…`,
+            Math.min(10, 3 + Math.round(((i + 0.5) / selectedFiles.length) * 6)),
+          );
+          uploadedDocs.push(await uploadSubjectDocument(targetSubjectId, file, { storage: storageProvider }));
         }
-        rawText = await fetchDocumentContent(uploaded.id);
-      } else if (sourceMode === "document") {
-        const selectedDoc = documents.find((item) => item.id === documentId);
-        if (selectedDoc?.file_type === "PDF") {
-          const result = await generateQuizPreview({
-            subjectId: targetSubjectId,
-            documentId: selectedDoc.id,
-            ...(focusTopic.trim() ? { focus: focusTopic.trim() } : {}),
-            numberOfQuestions,
-            difficulty,
-          });
-          setPreview(result);
-          setQuestions(result.questions);
-          setGeneratedCount(result.questions.length);
-          setCurrentPage(0);
-          return;
-        }
-        rawText = await fetchDocumentContent(documentId);
-      } else {
-        rawText = sourceText;
-      }
-
-      const clamped = extractFocusedSection(rawText, focusTopic, MAX_AI_CHARS);
-      if (!clamped.matchedFocus) {
-        setPageError(
-          `Không tìm thấy chương hoặc từ khóa “${focusTopic.trim()}” trong tài liệu. Hãy thử từ khóa khác hoặc để trống.`,
-        );
+        setDocuments((current) => [...uploadedDocs, ...current.filter((item) => !uploadedDocs.some((u) => u.id === item.id))]);
+        setSelectedDocumentIds(uploadedDocs.map((doc) => doc.id));
+        applyPreview(await generateQuizPreview({
+          subjectId: targetSubjectId,
+          documentIds: uploadedDocs.map((doc) => doc.id),
+          ...(focusTopic.trim() ? { focus: focusTopic.trim() } : {}),
+          numberOfQuestions,
+          difficulty,
+        }, { onEvent: handleProgressEvent, signal: controller.signal }));
         return;
       }
+
+      if (sourceMode === "document") {
+        const pickedDocs = selectedDocumentIds.map((id) => documents.find((doc) => doc.id === id)).filter((doc): doc is StudyDocument => Boolean(doc));
+        if (pickedDocs.some((doc) => doc.file_type !== "TXT")) {
+          applyPreview(await generateQuizPreview({
+            subjectId: targetSubjectId,
+            documentIds: selectedDocumentIds,
+            ...(focusTopic.trim() ? { focus: focusTopic.trim() } : {}),
+            numberOfQuestions,
+            difficulty,
+          }, { onEvent: handleProgressEvent, signal: controller.signal }));
+          return;
+        }
+        pushClientStep("PREPARING", "Đang đọc nội dung các tài liệu văn bản đã chọn…", 4);
+        const contents = await Promise.all(selectedDocumentIds.map((id) => fetchDocumentContent(id)));
+        const clamped = extractFocusedSection(contents.join("\n\n"), focusTopic, MAX_AI_CHARS);
+        if (!clamped.matchedFocus) {
+          setPageError(`Không tìm thấy chương hoặc từ khóa “${focusTopic.trim()}” trong tài liệu. Hãy thử từ khóa khác hoặc để trống.`);
+          return;
+        }
+        if (clamped.originalLength < 150) {
+          setPageError(`Nguồn chỉ có ${clamped.originalLength.toLocaleString("vi-VN")} ký tự. Nội dung cần ít nhất 150 ký tự.`);
+          return;
+        }
+        if (clamped.trimmed) {
+          setTrimmedNotice(
+            focusTopic.trim()
+              ? `Đã lọc phần tài liệu theo “${focusTopic.trim()}” (tối đa 60.000 ký tự trên tổng ${clamped.originalLength.toLocaleString("vi-VN")} ký tự).`
+              : `Tài liệu dài ${clamped.originalLength.toLocaleString("vi-VN")} ký tự; AI đã trích 60.000 ký tự cân đối các chương để tạo câu hỏi.`,
+          );
+        }
+        applyPreview(await generateQuizPreview(
+          { subjectId: targetSubjectId, sourceText: clamped.text, numberOfQuestions, difficulty },
+          { onEvent: handleProgressEvent, signal: controller.signal },
+        ));
+        return;
+      }
+
+      const clamped = extractFocusedSection(sourceText, focusTopic, MAX_AI_CHARS);
       if (clamped.originalLength < 150) {
-        setPageError(
-          `Nguồn chỉ có ${clamped.originalLength.toLocaleString("vi-VN")} ký tự. Nội dung cần ít nhất 150 ký tự.`,
-        );
+        setPageError(`Nguồn chỉ có ${clamped.originalLength.toLocaleString("vi-VN")} ký tự. Nội dung cần ít nhất 150 ký tự.`);
         return;
       }
-      if (clamped.trimmed) {
-        setTrimmedNotice(
-          focusTopic.trim()
-            ? `Đã lọc phần tài liệu theo “${focusTopic.trim()}” (tối đa 60.000 ký tự trên tổng ${clamped.originalLength.toLocaleString("vi-VN")} ký tự).`
-            : `Tài liệu dài ${clamped.originalLength.toLocaleString("vi-VN")} ký tự; AI đã trích 60.000 ký tự cân đối các chương để tạo câu hỏi.`,
-        );
-      }
-
-      const result = await generateQuizPreview({
-        subjectId: targetSubjectId,
-        sourceText: clamped.text,
-        numberOfQuestions,
-        difficulty,
-      });
-      setPreview(result);
-      setQuestions(result.questions);
-      setGeneratedCount(result.questions.length);
-      setCurrentPage(0);
+      applyPreview(await generateQuizPreview(
+        { subjectId: targetSubjectId, sourceText: clamped.text, numberOfQuestions, difficulty },
+        { onEvent: handleProgressEvent, signal: controller.signal },
+      ));
     } catch (cause) {
       if (autoCreatedSubjectId) {
         await deleteSubject(autoCreatedSubjectId).catch(() => {});
         setSubjects((current) => current.filter((item) => item.id !== autoCreatedSubjectId));
         setSubjectId("");
       }
-      if (!isAxiosError(cause) && cause instanceof Error) {
-        setPageError(cause.message);
-      } else if (sourceMode === "upload") {
-        const uploadMessage = formatDocumentUploadError(cause);
-        setPageError(uploadMessage || formatGenerationError(cause));
-      } else {
-        setPageError(formatGenerationError(cause));
+      if (cause instanceof Error && cause.name === "AbortError") {
+        setPageError("");
+        return;
       }
+      if (!isAxiosError(cause) && cause instanceof Error) setPageError(cause.message);
+      else if (sourceMode === "upload") setPageError(formatDocumentUploadError(cause) || formatGenerationError(cause));
+      else setPageError(formatGenerationError(cause));
     } finally {
+      abortControllerRef.current = null;
       setGenerating(false);
+      resetProgress();
     }
+  }
+
+  function handleCancelGenerate() {
+    abortControllerRef.current?.abort();
   }
 
   function updateQuestion(index: number, patch: Partial<GeneratedQuestion>) {
@@ -437,51 +538,23 @@ export function QuizGeneratorPage({
     setSourceText("");
     setFocusTopic("");
     setDetectedHeadings([]);
-    setSelectedFile(null);
+    setSelectedFiles([]);
     setDetectedSubject(null);
     setTrimmedNotice("");
   }
 
-  function handleSelectDocument(nextId: string) {
-    setDocumentId(nextId);
-    setDetectedHeadings([]);
-    const picked = documents.find((item) => item.id === nextId);
-    if (picked && !title.trim()) {
-      setTitle(`Ôn tập: ${picked.title}`.slice(0, 200));
-    }
-    if (nextId) {
-      fetchDocumentContent(nextId)
-        .then((text) => setDetectedHeadings(extractDocumentHeadings(text)))
-        .catch(() => {});
-    }
-  }
-
-  if (savedQuiz) {
-    return (
-      <QuizPreviewSection savedQuiz={savedQuiz} onStartAnother={startAnotherQuiz} />
-    );
-  }
+  if (savedQuiz) return <QuizPreviewSection savedQuiz={savedQuiz} onStartAnother={startAnotherQuiz} />;
 
   if (preview) {
     return (
       <QuizPreviewSection
-        preview={preview}
-        questions={questions}
-        generatedCount={generatedCount}
-        numberOfQuestions={numberOfQuestions}
-        title={title}
-        onTitleChange={setTitle}
-        difficulty={difficulty}
-        onDifficultyChange={setDifficulty}
-        currentPage={currentPage}
-        onCurrentPageChange={setCurrentPage}
-        trimmedNotice={trimmedNotice}
-        pageError={pageError}
-        saving={saving}
-        onSave={handleSave}
-        onCancel={cancelPreview}
-        onQuestionChange={updateQuestion}
-        onOptionChange={updateOption}
+        preview={preview} questions={questions} generatedCount={generatedCount}
+        numberOfQuestions={numberOfQuestions} title={title} onTitleChange={setTitle}
+        difficulty={difficulty} onDifficultyChange={setDifficulty}
+        currentPage={currentPage} onCurrentPageChange={setCurrentPage}
+        trimmedNotice={trimmedNotice} pageError={pageError} saving={saving}
+        onSave={handleSave} onCancel={cancelPreview}
+        onQuestionChange={updateQuestion} onOptionChange={updateOption}
         onDeleteQuestion={(index) => {
           setQuestions((current) => {
             const next = current.filter((_, questionIndex) => questionIndex !== index);
@@ -493,10 +566,25 @@ export function QuizGeneratorPage({
     );
   }
 
+  if (generating && generationProgress) {
+    return (
+      <PageLayout
+        title="Đang tạo bộ đề bằng AI"
+        description="Theo dõi trực tiếp quá trình AI đọc tài liệu, sinh câu hỏi và kiểm định đáp án."
+      >
+        <QuizGenerationProgressPanel
+          progress={generationProgress}
+          elapsedSeconds={elapsedSeconds}
+          onCancel={handleCancelGenerate}
+        />
+      </PageLayout>
+    );
+  }
+
   return (
     <PageLayout
       title="Tạo bộ đề bằng AI"
-      description="Tải file lên để AI tự nhận diện môn học & tạo đề ngay, hoặc chọn từ môn học đã có."
+      description="Tải lên PDF, TXT hoặc ảnh chụp (≤ 20 tệp), chọn từ Google Drive hoặc dán văn bản để AI tạo đề tự động."
     >
       {pageError && <ErrorAlert message={pageError} />}
       {subjects.length === 0 && !subjectLoading && sourceMode !== "upload" && (
@@ -508,41 +596,31 @@ export function QuizGeneratorPage({
         </Alert>
       )}
       <QuizSourceForm
-        sourceMode={sourceMode}
-        onSourceModeChange={setSourceMode}
-        subjects={subjects}
-        subjectId={subjectId}
-        setSubjectId={setSubjectId}
-        subjectLoading={subjectLoading}
-        documents={documents}
-        documentsLoading={documentsLoading}
-        documentId={documentId}
-        selectedDocument={selectedDocument}
-        onSelectDocument={handleSelectDocument}
-        selectedFile={selectedFile}
-        fileInputRef={fileInputRef}
-        draggingFile={draggingFile}
-        setDraggingFile={setDraggingFile}
-        onFileSelected={onFileSelected}
-        onFileDrop={onFileDrop}
-        generating={generating}
-        detectingSubject={detectingSubject}
-        detectedSubject={detectedSubject}
-        creatingSuggestedSubject={creatingSuggestedSubject}
-        onCreateSuggestedSubject={handleCreateSuggestedSubject}
-        sourceText={sourceText}
-        setSourceText={setSourceText}
-        textLength={textLength}
-        focusTopic={focusTopic}
-        setFocusTopic={setFocusTopic}
-        detectedHeadings={detectedHeadings}
-        title={title}
-        setTitle={setTitle}
-        numberOfQuestions={numberOfQuestions}
-        setNumberOfQuestions={setNumberOfQuestions}
-        difficulty={difficulty}
-        setDifficulty={setDifficulty}
+        sourceMode={sourceMode} onSourceModeChange={setSourceMode}
+        subjects={subjects} subjectId={subjectId} setSubjectId={setSubjectId} subjectLoading={subjectLoading}
+        documents={documents} documentsLoading={documentsLoading}
+        selectedDocumentIds={selectedDocumentIds} onToggleDocument={handleToggleDocument}
+        selectedFiles={selectedFiles} onRemoveFile={removeSelectedFile} fileInputRef={fileInputRef}
+        draggingFile={draggingFile} setDraggingFile={setDraggingFile}
+        onFilesSelected={onFilesSelected} onFilesDrop={onFilesDrop}
+        onFilesPasted={(files) => void processIncomingFiles(files)}
+        storageProvider={storageProvider} onChangeStorageProvider={setStorageProvider}
+        driveStatus={drive.status}
+        onConnectDrive={() => void drive.connect("/quiz-generator")}
+        onOpenDrivePicker={() => setDrivePickerOpen(true)}
+        generating={generating} detectingSubject={detectingSubject} detectedSubject={detectedSubject}
+        creatingSuggestedSubject={creatingSuggestedSubject} onCreateSuggestedSubject={handleCreateSuggestedSubject}
+        sourceText={sourceText} setSourceText={setSourceText} textLength={textLength}
+        focusTopic={focusTopic} setFocusTopic={setFocusTopic} detectedHeadings={detectedHeadings}
+        title={title} setTitle={setTitle}
+        numberOfQuestions={numberOfQuestions} setNumberOfQuestions={setNumberOfQuestions}
+        difficulty={difficulty} setDifficulty={setDifficulty}
         onGenerate={() => void handleGenerate()}
+      />
+      <GoogleDrivePickerDialog
+        open={drivePickerOpen} onOpenChange={setDrivePickerOpen}
+        driveStatus={drive.status} busy={driveImporting}
+        onConfirm={(items) => void handleImportFromDrive(items)}
       />
     </PageLayout>
   );

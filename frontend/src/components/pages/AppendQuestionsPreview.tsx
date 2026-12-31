@@ -2,6 +2,8 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, LoaderCircle, Trash2 } fro
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MathFigure } from "@/components/ui/MathFigure";
+import { hasMathMarkup, MathText } from "@/components/ui/MathText";
 import { Textarea } from "@/components/ui/textarea";
 import { OPTION_KEYS } from "@/components/pages/QuizGenerationComponents";
 import type { GeneratedQuestion } from "@/types/quiz-generation";
@@ -99,43 +101,69 @@ export function AppendQuestionsPreview({
                   }
                 />
               </label>
+              {(currentQuestion.figure || hasMathMarkup(currentQuestion.question_text)) && (
+                <div className="rounded-xl border border-dashed bg-muted/20 p-2.5 text-sm text-ink">
+                  <MathText
+                    text={currentQuestion.question_text}
+                    className="whitespace-pre-wrap leading-6"
+                  />
+                  <MathFigure figure={currentQuestion.figure ?? null} />
+                </div>
+              )}
               <div className="grid gap-2 sm:grid-cols-2">
-                {OPTION_KEYS.map((key) => (
-                  <label
-                    key={key}
-                    className={`flex items-center gap-2 rounded-lg border p-2 ${
-                      currentQuestion.correct_answer === key
-                        ? "border-success bg-success-soft/50"
-                        : "border-border"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`append-correct-${safePage}`}
-                      checked={currentQuestion.correct_answer === key}
-                      onChange={() => onUpdateQuestion(safePage, { correct_answer: key })}
-                      aria-label={`Đặt ${key} là đáp án đúng`}
-                    />
-                    <span className="text-xs font-semibold">{key}</span>
-                    <Input
-                      value={currentQuestion.options[key] ?? ""}
-                      onChange={(event) => onUpdateOption(safePage, key, event.target.value)}
-                    />
-                  </label>
-                ))}
+                {OPTION_KEYS.map((key) => {
+                  const optionValue = currentQuestion.options[key] ?? "";
+                  return (
+                    <div
+                      key={key}
+                      className={`space-y-1.5 rounded-lg border p-2 ${
+                        currentQuestion.correct_answer === key
+                          ? "border-success bg-success-soft/50"
+                          : "border-border"
+                      }`}
+                    >
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name={`append-correct-${safePage}`}
+                          checked={currentQuestion.correct_answer === key}
+                          onChange={() => onUpdateQuestion(safePage, { correct_answer: key })}
+                          aria-label={`Đặt ${key} là đáp án đúng`}
+                        />
+                        <span className="text-xs font-semibold">{key}</span>
+                        <Input
+                          value={optionValue}
+                          onChange={(event) => onUpdateOption(safePage, key, event.target.value)}
+                        />
+                      </label>
+                      {hasMathMarkup(optionValue) && (
+                        <div className="rounded-md bg-card/80 px-2 py-1 text-xs text-ink">
+                          <MathText text={optionValue} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5 text-sm font-medium text-ink">
-                  Giải thích
-                  <Textarea
-                    rows={2}
-                    value={currentQuestion.explanation}
-                    onChange={(event) =>
-                      onUpdateQuestion(safePage, { explanation: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium text-ink">
+                <div className="space-y-1.5">
+                  <label className="block space-y-1.5 text-sm font-medium text-ink">
+                    Giải thích
+                    <Textarea
+                      rows={2}
+                      value={currentQuestion.explanation}
+                      onChange={(event) =>
+                        onUpdateQuestion(safePage, { explanation: event.target.value })
+                      }
+                    />
+                  </label>
+                  {hasMathMarkup(currentQuestion.explanation) && (
+                    <div className="rounded-lg border border-dashed bg-muted/20 p-2 text-xs leading-5 text-ink">
+                      <MathText text={currentQuestion.explanation} className="whitespace-pre-wrap" />
+                    </div>
+                  )}
+                </div>
+                <label className="block space-y-1.5 text-sm font-medium text-ink">
                   Tham chiếu nguồn
                   <Textarea
                     rows={2}

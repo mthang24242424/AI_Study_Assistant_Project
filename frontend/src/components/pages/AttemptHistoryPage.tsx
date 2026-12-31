@@ -109,13 +109,13 @@ export function AttemptHistoryPage() {
     >
       <SectionCard>
         <form onSubmit={applyFilters} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="space-y-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             Môn học
             <select
               aria-label="Lọc theo môn học"
               value={subjectId}
               onChange={(event) => setSubjectId(event.target.value)}
-              className="h-10 w-full rounded-xl border bg-background px-3 text-sm text-foreground"
+              className="h-10 w-full rounded-xl border bg-background px-3 text-sm font-normal text-foreground"
             >
               <option value="">Tất cả môn học</option>
               {subjects.map((subject) => (
@@ -125,14 +125,14 @@ export function AttemptHistoryPage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             Bộ đề
             <select
               aria-label="Lọc theo bộ đề"
               value={quizId}
               onChange={(event) => setQuizId(event.target.value)}
               disabled={!subjectId}
-              className="h-10 w-full rounded-xl border bg-background px-3 text-sm text-foreground disabled:opacity-50"
+              className="h-10 w-full rounded-xl border bg-background px-3 text-sm font-normal text-foreground disabled:opacity-50"
             >
               <option value="">{subjectId ? "Tất cả bộ đề" : "Chọn môn học trước"}</option>
               {quizzes.map((quiz) => (
@@ -142,23 +142,23 @@ export function AttemptHistoryPage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             Loại lượt thi
             <select
               value={attemptType}
               onChange={(event) => setAttemptType(event.target.value)}
-              className="h-10 w-full rounded-xl border bg-background px-3 text-sm text-foreground"
+              className="h-10 w-full rounded-xl border bg-background px-3 text-sm font-normal text-foreground"
             >
               <option value="">Tất cả</option>
               <option value="NORMAL">Làm bài thường</option>
               <option value="WRONG_ANSWER_REVIEW">Ôn câu sai</option>
             </select>
           </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             Từ ngày
             <Input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} />
           </label>
-          <label className="space-y-1 text-xs text-muted-foreground">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             Đến ngày
             <Input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} />
           </label>
@@ -193,33 +193,51 @@ export function AttemptHistoryPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
+              <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b text-xs text-muted-foreground">
                     <th className="pb-3 pr-3 font-medium">Bộ đề / Môn học</th>
-                    <th className="pb-3 pr-3 font-medium">Ngày làm</th>
-                    <th className="pb-3 pr-3 font-medium">Loại</th>
+                    <th className="hidden pb-3 pr-3 font-medium md:table-cell">Ngày làm</th>
+                    <th className="hidden pb-3 pr-3 font-medium lg:table-cell">Loại</th>
                     <th className="pb-3 pr-3 font-medium">Điểm</th>
-                    <th className="pb-3 pr-3 font-medium">Số câu đúng</th>
-                    <th className="pb-3 font-medium">Thao tác</th>
+                    <th className="hidden pb-3 pr-3 font-medium sm:table-cell">Đúng</th>
+                    <th className="pb-3 text-right font-medium">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.content.map((item) => (
                     <tr key={item.attempt_id} className="border-b last:border-0">
-                      <td className="py-4 pr-3">
-                        <p className="font-medium text-ink">{item.quiz_title}</p>
-                        <p className="text-xs text-muted-foreground">{item.subject_name}</p>
+                      <td className="max-w-[240px] py-4 pr-3">
+                        <p className="truncate font-medium text-ink" title={item.quiz_title}>
+                          {item.quiz_title}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {item.subject_name}
+                          <span className="lg:hidden">
+                            {" · "}
+                            {item.attempt_type === "NORMAL" ? "Thường" : "Ôn câu sai"}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground md:hidden">
+                          {formatLocalDate(item.started_at)}
+                        </p>
                       </td>
-                      <td className="py-4 pr-3">{formatLocalDate(item.started_at)}</td>
-                      <td className="py-4 pr-3">{item.attempt_type === "NORMAL" ? "Thường" : "Ôn câu sai"}</td>
-                      <td className="py-4 pr-3">
+                      <td className="hidden whitespace-nowrap py-4 pr-3 text-xs text-muted-foreground md:table-cell">
+                        {formatLocalDate(item.started_at)}
+                      </td>
+                      <td className="hidden whitespace-nowrap py-4 pr-3 lg:table-cell">
+                        {item.attempt_type === "NORMAL" ? "Thường" : "Ôn câu sai"}
+                      </td>
+                      <td className="whitespace-nowrap py-4 pr-3 font-medium text-ink">
                         {item.score == null ? "Đang làm" : `${item.score.toFixed(2)} / 10`}
+                        <span className="block text-[11px] font-normal text-muted-foreground sm:hidden">
+                          {item.correct_count == null ? "—" : `${item.correct_count}/${item.total_questions} câu`}
+                        </span>
                       </td>
-                      <td className="py-4 pr-3">
+                      <td className="hidden whitespace-nowrap py-4 pr-3 sm:table-cell">
                         {item.correct_count == null ? "—" : `${item.correct_count} / ${item.total_questions}`}
                       </td>
-                      <td className="py-4">
+                      <td className="whitespace-nowrap py-4 text-right">
                         {item.status === "IN_PROGRESS" ? (
                           <Button asChild size="sm">
                             <Link to="/exam/$attemptId" params={{ attemptId: item.attempt_id }}>

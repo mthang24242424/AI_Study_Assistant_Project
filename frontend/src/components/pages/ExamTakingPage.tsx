@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, Wifi, WifiOff } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { MathFigure } from "@/components/ui/MathFigure";
+import { MathText } from "@/components/ui/MathText";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
 import { extractApiError } from "@/lib/api-client";
 import { fetchAttempt, saveAttemptAnswers, submitAttempt } from "@/lib/attempt-api";
@@ -210,10 +212,11 @@ export function ExamTakingPage({ attemptId }: { attemptId: string }) {
         <div className="space-y-4">
           {question ? <SectionCard className="min-h-[420px]">
             <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-primary">Câu {currentIndex + 1} / {attempt.questions.length}</p><span className="text-xs text-muted-foreground">{answers[question.attempt_answer_id] ? "Đã chọn đáp án" : "Chưa trả lời"}</span></div>
-            <h2 className="mt-5 text-xl font-semibold leading-8 text-ink">{question.question_text}</h2>
+            <h2 className="mt-5 text-xl font-semibold leading-8 text-ink"><MathText text={question.question_text} /></h2>
+            <MathFigure figure={question.figure} />
             <div className="mt-6 space-y-3">{optionKeys.map((key) => {
               const selected = answers[question.attempt_answer_id] === key;
-              return <button key={key} type="button" aria-pressed={selected} onClick={() => chooseAnswer(question.attempt_answer_id, key)} className={`flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition ${selected ? "border-primary bg-accent/50 ring-2 ring-primary/10" : "border-border hover:border-primary/40 hover:bg-muted/40"}`}><span className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold ${selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{key}</span><span className="flex-1 text-sm text-ink">{question.options[key]}</span>{selected && <Check className="size-5 text-primary" />}</button>;
+              return <button key={key} type="button" aria-pressed={selected} onClick={() => chooseAnswer(question.attempt_answer_id, key)} className={`flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition ${selected ? "border-primary bg-accent/50 ring-2 ring-primary/10" : "border-border hover:border-primary/40 hover:bg-muted/40"}`}><span className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-semibold ${selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{key}</span><span className="flex-1 text-sm text-ink"><MathText text={question.options[key]} /></span>{selected && <Check className="size-5 text-primary" />}</button>;
             })}</div>
             <div className="mt-8 flex justify-between border-t pt-4"><Button variant="outline" onClick={() => setCurrentIndex((value) => Math.max(0, value - 1))} disabled={currentIndex === 0}><ChevronLeft /> Câu trước</Button><Button variant="outline" onClick={() => setCurrentIndex((value) => Math.min(attempt.questions.length - 1, value + 1))} disabled={currentIndex >= attempt.questions.length - 1}>Câu tiếp <ChevronRight /></Button></div>
           </SectionCard> : <SectionCard><p>Không có câu hỏi trong lượt thi.</p></SectionCard>}

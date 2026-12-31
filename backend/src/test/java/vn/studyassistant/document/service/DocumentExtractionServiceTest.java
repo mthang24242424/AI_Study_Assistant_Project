@@ -2,9 +2,10 @@ package vn.studyassistant.document.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -12,7 +13,6 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
-
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.http.HttpStatus;
@@ -47,15 +47,45 @@ class DocumentExtractionServiceTest {
 	}
 
 	@Test
+	void acceptsValidImageFormatsAndRejectsSpoofedImages() {
+		byte[] pngBytes = new byte[] { (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D };
+		var pngResult = extractionService.validateAndExtract(
+				new MockMultipartFile("file", "diagram.png", "image/png", pngBytes));
+		assertEquals("PNG", pngResult.fileType());
+		assertEquals("", pngResult.text());
+
+		byte[] jpgBytes = new byte[] { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10 };
+		var jpgResult = extractionService.validateAndExtract(
+				new MockMultipartFile("file", "photo.jpeg", "image/jpeg", jpgBytes));
+		assertEquals("JPG", jpgResult.fileType());
+		assertEquals("", jpgResult.text());
+
+		byte[] webpBytes = new byte[] { 'R', 'I', 'F', 'F', 0x12, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ' };
+		var webpResult = extractionService.validateAndExtract(
+				new MockMultipartFile("file", "note.webp", "image/webp", webpBytes));
+		assertEquals("WEBP", webpResult.fileType());
+		assertEquals("", webpResult.text());
+
+		DocumentUploadException spoofPng = assertThrows(
+				DocumentUploadException.class,
+				() -> extractionService.validateAndExtract(
+						new MockMultipartFile("file", "fake.png", "image/png", "not-png".getBytes(StandardCharsets.UTF_8))));
+		assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, spoofPng.getStatus());
+		assertTrue(DocumentExtractionService.isImageType("PNG"));
+		assertTrue(DocumentExtractionService.isImageType("JPG"));
+		assertTrue(DocumentExtractionService.isImageType("WEBP"));
+	}
+
+	@Test
 	void rejectsInvalidUtf8AndOversizedContent() {
-		MockMultipartFile invalidUtf8 = new MockMultipartFile("file", "bad.txt", "text/plain", new byte[] {(byte) 0xc3, 0x28});
+		MockMultipartFile invalidUtf8 = new MockMultipartFile("file", "bad.txt", "text/plain", new byte[] { (byte) 0xc3, 0x28 });
 		DocumentUploadException encodingException = assertThrows(
 				DocumentUploadException.class,
 				() -> extractionService.validateAndExtract(invalidUtf8));
 		assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, encodingException.getStatus());
 
-		MockMultipartFile oversized = new MockMultipartFile(
-				"file", "large.txt", "text/plain", new byte[(int) DocumentExtractionService.MAX_FILE_SIZE + 1]);
+		byte[] overLimit = new byte[(int) DocumentExtractionService.MAX_FILE_SIZE + 1];
+		MockMultipartFile oversized = new MockMultipartFile("file", "large.txt", "text/plain", overLimit);
 		DocumentUploadException sizeException = assertThrows(
 				DocumentUploadException.class,
 				() -> extractionService.validateAndExtract(oversized));
@@ -63,15 +93,15 @@ class DocumentExtractionServiceTest {
 	}
 
 	@Test
-	void acceptsFileAtTheTenMegabyteLimit() {
+	void acceptsFileAtTheFiftyMegabyteLimit() {
 		byte[] content = new byte[(int) DocumentExtractionService.MAX_FILE_SIZE];
 		Arrays.fill(content, (byte) ' ');
 		content[0] = 'A';
 		MockMultipartFile file = new MockMultipartFile("file", "limit.txt", "text/plain", content);
 
-		var extracted = extractionService.validateAndExtract(file);
-
-		assertEquals(DocumentExtractionService.MAX_FILE_SIZE, extracted.fileSize());
+		try (var extracted = extractionService.validateAndExtractToTempFile(file)) {
+			assertEquals(DocumentExtractionService.MAX_FILE_SIZE, extracted.fileSize());
+		}
 	}
 
 	@Test

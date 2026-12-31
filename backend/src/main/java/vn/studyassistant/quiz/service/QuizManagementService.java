@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import vn.studyassistant.quiz.dto.QuizDetailResponse;
@@ -93,7 +94,7 @@ public class QuizManagementService {
 		QuizMetadata metadata = findQuizMetadata(userId, quizId);
 		List<QuizQuestionResponse> questions = jdbcTemplate.query("""
 				SELECT id, content, options::text AS options_json, correct_answer, explanation,
-					source_reference, order_index
+					source_reference, figure_json::text AS figure_json, order_index
 				FROM questions
 				WHERE quiz_id = ?
 				ORDER BY order_index ASC
@@ -104,7 +105,8 @@ public class QuizManagementService {
 				rs.getString("correct_answer").trim(),
 				rs.getString("explanation"),
 				rs.getString("source_reference"),
-				rs.getInt("order_index")), quizId);
+				rs.getInt("order_index"),
+				readFigure(rs.getString("figure_json"))), quizId);
 		return new QuizDetailResponse(
 				summary.id(),
 				summary.subjectId(),
@@ -137,8 +139,8 @@ public class QuizManagementService {
 				""", duplicateId, duplicateTitle, copiedQuestionCount, quizId, userId);
 		if (inserted != 1) throw notFound();
 		jdbcTemplate.update("""
-				INSERT INTO questions(id, quiz_id, content, options, correct_answer, explanation, source_reference, order_index)
-				SELECT gen_random_uuid(), ?, content, options, correct_answer, explanation, source_reference, order_index
+				INSERT INTO questions(id, quiz_id, content, options, correct_answer, explanation, source_reference, figure_json, order_index)
+				SELECT gen_random_uuid(), ?, content, options, correct_answer, explanation, source_reference, figure_json, order_index
 				FROM questions WHERE quiz_id = ? ORDER BY order_index ASC
 				""", duplicateId, quizId);
 		return get(userId, duplicateId);
@@ -212,6 +214,18 @@ public class QuizManagementService {
 			return objectMapper.readValue(json, new TypeReference<>() { });
 		} catch (Exception exception) {
 			throw new IllegalStateException("Không thể đọc lựa chọn của câu hỏi", exception);
+		}
+	}
+
+	private JsonNode readFigure(String figureJson) {
+		if (figureJson == null || figureJson.isBlank()) {
+			return null;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(figureJson);
+			return node == null || node.isNull() ? null : node;
+		} catch (Exception exception) {
+			return null;
 		}
 	}
 

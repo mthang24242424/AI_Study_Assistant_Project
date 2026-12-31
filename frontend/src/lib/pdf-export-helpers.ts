@@ -1,6 +1,10 @@
 import { isAxiosError } from "axios";
 import { extractApiError } from "@/lib/api-client";
-import { plainTextToRichHtml, richHtmlToPlainText } from "@/lib/pdf-rich-text";
+import {
+  plainTextToRichHtml,
+  richHtmlToPlainText,
+  sanitizeLatexForPlainText,
+} from "@/lib/pdf-rich-text";
 import { OPTION_KEYS, type DraftQuestion } from "@/components/pages/PdfExportEditorPanels";
 import type { WordFormatState } from "@/components/pages/PdfWordToolbar";
 import type {
@@ -276,6 +280,7 @@ export function buildPdfExportPayload(input: PdfPayloadInput): PdfExportPayload 
         ? question.sourceReference.trim()
         : null,
       align: question.align,
+      figure: question.figure ?? null,
     })),
   };
 }
@@ -310,16 +315,19 @@ export function cloneDraftQuestions(quiz: QuizDetail): DraftQuestion[] {
     id: question.id,
     selected: true,
     align: "LEFT",
-    content: plainTextToRichHtml(question.question_text),
+    content: plainTextToRichHtml(sanitizeLatexForPlainText(question.question_text)),
     options: {
-      A: plainTextToRichHtml(question.options.A),
-      B: plainTextToRichHtml(question.options.B),
-      C: plainTextToRichHtml(question.options.C),
-      D: plainTextToRichHtml(question.options.D),
+      A: plainTextToRichHtml(sanitizeLatexForPlainText(question.options.A)),
+      B: plainTextToRichHtml(sanitizeLatexForPlainText(question.options.B)),
+      C: plainTextToRichHtml(sanitizeLatexForPlainText(question.options.C)),
+      D: plainTextToRichHtml(sanitizeLatexForPlainText(question.options.D)),
     },
     correctAnswer: question.correct_answer,
-    explanation: plainTextToRichHtml(question.explanation),
-    sourceReference: plainTextToRichHtml(question.source_reference ?? ""),
+    explanation: plainTextToRichHtml(sanitizeLatexForPlainText(question.explanation)),
+    sourceReference: plainTextToRichHtml(
+      sanitizeLatexForPlainText(question.source_reference ?? ""),
+    ),
+    figure: question.figure ?? null,
   }));
 }
 

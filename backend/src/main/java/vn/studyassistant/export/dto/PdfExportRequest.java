@@ -3,6 +3,8 @@ package vn.studyassistant.export.dto;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -33,7 +35,7 @@ public record PdfExportRequest(
 		@Size(max = 30) String questionPrefix,
 		@Size(max = 120) String answerKeyTitle,
 		@Size(max = 200) String footerText,
-		@Valid @Size(max = 200) List<QuestionOverride> questions,
+		@Size(max = 200) List<@Valid QuestionOverride> questions,
 		Boolean richText,
 		@DecimalMin("8.0") @DecimalMax("16.0") Float bodyFontSize,
 		@DecimalMin("1.1") @DecimalMax("2.0") Float lineSpacing,
@@ -94,11 +96,17 @@ public record PdfExportRequest(
 			@NotBlank @Pattern(regexp = "[A-Da-d]") String correctAnswer,
 			@Size(max = 10000) String explanation,
 			@Size(max = 2000) String sourceReference,
-			@Pattern(regexp = "LEFT|CENTER|RIGHT") String align) {
+			@Pattern(regexp = "LEFT|CENTER|RIGHT") String align,
+			JsonNode figure) {
 
 		public QuestionOverride(String content, Map<String, String> options, String correctAnswer,
 				String explanation, String sourceReference) {
-			this(content, options, correctAnswer, explanation, sourceReference, null);
+			this(content, options, correctAnswer, explanation, sourceReference, null, null);
+		}
+
+		public QuestionOverride(String content, Map<String, String> options, String correctAnswer,
+				String explanation, String sourceReference, String align) {
+			this(content, options, correctAnswer, explanation, sourceReference, align, null);
 		}
 	}
 }

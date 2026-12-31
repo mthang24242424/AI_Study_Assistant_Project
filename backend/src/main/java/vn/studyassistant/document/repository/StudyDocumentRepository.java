@@ -15,4 +15,7 @@ public interface StudyDocumentRepository extends JpaRepository<StudyDocument, UU
 	List<StudyDocument> findAllBySubjectIdAndUserId(UUID subjectId, UUID userId);
 
 	Optional<StudyDocument> findByIdAndUserId(UUID id, UUID userId);
+
+	Optional<StudyDocument> findFirstBySubjectIdAndUserIdAndDriveFileIdOrderByUpdatedAtDesc(
+			UUID subjectId, UUID userId, String driveFileId);
 }

@@ -17,8 +17,8 @@ spring:
     locations: classpath:db/migration
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 12MB
+      max-file-size: 50MB
+      max-request-size: 55MB
 
 server:
   port: 8081
@@ -30,13 +30,27 @@ springdoc:
 app:
   jwt:
     secret: ${JWT_SECRET}
+  frontend:
+    base-url: ${FRONTEND_BASE_URL:http://localhost:8080}
+  google-drive:
+    client-id: ${GOOGLE_DRIVE_CLIENT_ID:}
+    client-secret: ${GOOGLE_DRIVE_CLIENT_SECRET:}
+    api-key: ${GOOGLE_DRIVE_API_KEY:}
+    app-id: ${GOOGLE_DRIVE_APP_ID:}
+    redirect-uri: ${GOOGLE_DRIVE_REDIRECT_URI:http://localhost:8080/api/integrations/google-drive/callback}
+    token-encryption-key: ${GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY:}
+    folder-name: ${GOOGLE_DRIVE_FOLDER_NAME:AI Study Assistant}
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
     base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
-    timeout: ${GEMINI_TIMEOUT:PT90S}
+    timeout: ${GEMINI_TIMEOUT:PT180S}
     batch-delay-ms: ${GEMINI_BATCH_DELAY_MS:2000}
+    max-batch-size: ${GEMINI_MAX_BATCH_SIZE:10}
+    thinking-level: ${GEMINI_THINKING_LEVEL:LOW}
+    verifier-enabled: ${GEMINI_VERIFIER_ENABLED:true}
     max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:0}
     fallback-models: ${GEMINI_FALLBACK_MODELS:}
+    verifier-model: ${GEMINI_VERIFIER_MODEL:gemini-3.5-flash-lite}
   storage:
     upload-dir: ${UPLOAD_DIR:../storage/uploads}

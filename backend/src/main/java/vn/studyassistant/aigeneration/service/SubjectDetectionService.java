@@ -1,5 +1,8 @@
 package vn.studyassistant.aigeneration.service;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,6 +30,7 @@ import vn.studyassistant.subject.repository.SubjectSummaryProjection;
 public class SubjectDetectionService {
 
 	private static final int MAX_EXCERPT_CHARS = 3_500;
+	private static final long MAX_INLINE_IMAGE_BYTES = 4L * 1024 * 1024;
 	private static final String SYSTEM_PROMPT = """
 			Bạn là trợ lý phân loại tài liệu học tập.
 			Nhiệm vụ: Đọc tên tệp và đoạn trích tài liệu để xác định môn học và lĩnh vực học thuật phù hợp nhất.
@@ -109,9 +113,29 @@ public class SubjectDetectionService {
 		String resolvedFileName = file != null && file.getOriginalFilename() != null
 				? file.getOriginalFilename()
 				: (fileName == null ? "" : fileName.strip());
+		List<SubjectSummaryProjection> subjects = subjectRepository.findActiveSubjectsWithCounts(userId, null);
+
+		if (file != null && !file.isEmpty() && isImageFileName(resolvedFileName)) {
+			if (geminiClient.isConfigured() && file.getSize() <= MAX_INLINE_IMAGE_BYTES && tryAcquireAiDetectSlot(userId)) {
+				try {
+					DocumentExtractionService.ExtractedDocument extractedImg = extractionService.validateAndExtract(file);
+					String base64 = java.util.Base64.getEncoder().encodeToString(extractedImg.bytes());
+					String mime = DocumentExtractionService.mimeTypeFor(extractedImg.fileType());
+					PromptBuilder.Prompt prompt = buildPrompt(resolvedFileName, "(Tài liệu là hình ảnh đính kèm — hãy đọc nội dung trong ảnh để phân loại môn học.)", subjects);
+					String raw = geminiClient.generateFromInlineImage(prompt.systemInstruction(), prompt.userContent(), base64, mime);
+					SubjectDetectionResponse aiResult = parseAiResponse(raw, subjects);
+					if (aiResult != null) {
+						return aiResult;
+					}
+				} catch (RuntimeException ignored) {
+					// Fallback to deterministic keyword detection.
+				}
+			}
+			return detectByKeywords(resolvedFileName, "", subjects);
+		}
+
 		String extracted = resolveText(file, text);
 		String excerpt = excerpt(extracted);
-		List<SubjectSummaryProjection> subjects = subjectRepository.findActiveSubjectsWithCounts(userId, null);
 
 		if (geminiClient.isConfigured() && tryAcquireAiDetectSlot(userId)) {
 			try {
@@ -127,6 +151,61 @@ public class SubjectDetectionService {
 		}
 
 		return detectByKeywords(resolvedFileName, excerpt, subjects);
+	}
+
+	public SubjectDetectionResponse detectFromExtracted(
+			UUID userId,
+			String fileName,
+			String fileType,
+			String extractedText,
+			Path tempFile) {
+		String resolvedFileName = fileName == null ? "" : fileName.strip();
+		List<SubjectSummaryProjection> subjects = subjectRepository.findActiveSubjectsWithCounts(userId, null);
+
+		String normalizedType = fileType == null ? "" : fileType.trim().toUpperCase(Locale.ROOT);
+		if (List.of("PNG", "JPG", "JPEG", "WEBP").contains(normalizedType)) {
+			if (tempFile != null && geminiClient.isConfigured() && tryAcquireAiDetectSlot(userId)) {
+				try {
+					if (Files.exists(tempFile) && Files.size(tempFile) <= MAX_INLINE_IMAGE_BYTES) {
+						String base64 = java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(tempFile));
+						String mime = DocumentExtractionService.mimeTypeFor(normalizedType);
+						PromptBuilder.Prompt prompt = buildPrompt(
+								resolvedFileName,
+								"(Tài liệu là hình ảnh đính kèm — hãy đọc nội dung trong ảnh để phân loại môn học.)",
+								subjects);
+						String raw = geminiClient.generateFromInlineImage(
+								prompt.systemInstruction(), prompt.userContent(), base64, mime);
+						SubjectDetectionResponse aiResult = parseAiResponse(raw, subjects);
+						if (aiResult != null) {
+							return aiResult;
+						}
+					}
+				} catch (IOException | RuntimeException ignored) {
+					// Fallback to deterministic keyword detection.
+				}
+			}
+			return detectByKeywords(resolvedFileName, "", subjects);
+		}
+
+		String excerpt = excerpt(extractedText == null ? "" : extractedText);
+		if (!excerpt.isBlank() && geminiClient.isConfigured() && tryAcquireAiDetectSlot(userId)) {
+			try {
+				PromptBuilder.Prompt prompt = buildPrompt(resolvedFileName, excerpt, subjects);
+				String raw = geminiClient.generate(prompt);
+				SubjectDetectionResponse aiResult = parseAiResponse(raw, subjects);
+				if (aiResult != null) {
+					return aiResult;
+				}
+			} catch (RuntimeException ignored) {
+				// Fallback to deterministic domain & existing-subject keyword matching.
+			}
+		}
+
+		return detectByKeywords(resolvedFileName, excerpt, subjects);
+	}
+
+	private static boolean isImageFileName(String fileName) {
+		return fileName != null && fileName.toLowerCase(Locale.ROOT).matches(".*\\.(png|jpg|jpeg|webp)$");
 	}
 
 	private boolean tryAcquireAiDetectSlot(UUID userId) {
@@ -279,7 +358,7 @@ public class SubjectDetectionService {
 	}
 
 	private static String cleanFileNameToSubject(String fileName) {
-		String base = fileName.replaceAll("(?i)\\.(pdf|txt)$", "")
+		String base = fileName.replaceAll("(?i)\\.(pdf|txt|png|jpg|jpeg|webp)$", "")
 				.replaceAll("[-_]+\\d{8,}$", "")
 				.replaceAll("[_-]+", " ")
 				.trim();

@@ -5,8 +5,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,13 +20,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
-
 
 import vn.studyassistant.common.config.SecurityConfig;
 import vn.studyassistant.document.dto.DocumentResponse;
@@ -34,7 +33,7 @@ import vn.studyassistant.document.service.DocumentAskService;
 import vn.studyassistant.document.service.DocumentService;
 
 @org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest(DocumentController.class)
-@Import({SecurityConfig.class, DocumentControllerSecurityTest.TestSecurityConfiguration.class})
+@Import({ SecurityConfig.class, DocumentControllerSecurityTest.TestSecurityConfiguration.class })
 class DocumentControllerSecurityTest {
 
 	@Autowired
@@ -73,7 +72,7 @@ class DocumentControllerSecurityTest {
 				.expiresAt(Instant.now().plusSeconds(120))
 				.build();
 		when(jwtDecoder.decode("document-test-token")).thenReturn(jwt);
-		when(documentService.upload(eq(userId), eq(subjectId), any(), isNull())).thenReturn(document);
+		when(documentService.upload(eq(userId), eq(subjectId), any(), isNull(), eq("LOCAL"))).thenReturn(document);
 		when(documentService.getContent(userId, documentId)).thenReturn("Extracted notes");
 
 		MockMultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain", "Biology notes".getBytes());
@@ -84,7 +83,8 @@ class DocumentControllerSecurityTest {
 					.header("X-XSRF-TOKEN", csrfToken))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.id").value(documentId.toString()))
-				.andExpect(jsonPath("$.file_type").value("TXT"));
+				.andExpect(jsonPath("$.file_type").value("TXT"))
+				.andExpect(jsonPath("$.storage_provider").value("LOCAL"));
 
 		mockMvc.perform(get("/api/documents/{id}/content", documentId)
 					.cookie(new jakarta.servlet.http.Cookie("study_access", "document-test-token")))
@@ -97,7 +97,7 @@ class DocumentControllerSecurityTest {
 					.cookie(csrfCookie)
 					.header("X-XSRF-TOKEN", csrfToken))
 				.andExpect(status().isNoContent());
-		verify(documentService).upload(eq(userId), eq(subjectId), any(), isNull());
+		verify(documentService).upload(eq(userId), eq(subjectId), any(), isNull(), eq("LOCAL"));
 		verify(documentService).delete(userId, documentId);
 	}
 

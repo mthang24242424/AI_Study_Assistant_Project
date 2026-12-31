@@ -21,6 +21,8 @@ export default defineConfig({
         "/api": {
           target: process.env["API_PROXY_TARGET"] ?? "http://localhost:8081",
           changeOrigin: true,
+          timeout: 600_000,
+          proxyTimeout: 600_000,
         },
       },
     },

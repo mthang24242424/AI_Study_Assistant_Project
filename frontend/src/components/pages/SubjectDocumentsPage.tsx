@@ -1,21 +1,32 @@
 import { isAxiosError } from "axios";
-import { ArrowLeft, ArrowRight, Eye, FileText, GraduationCap, LoaderCircle, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, Cloud, Eye, FileText, GraduationCap, Image as ImageIcon, LoaderCircle, Sparkles, Trash2, Upload } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DocumentPreviewDialog } from "@/components/pages/DocumentDialogs";
+import { GoogleDrivePickerDialog, useGoogleDriveStatus } from "@/components/pages/GoogleDrivePickerDialog";
 import { PageLayout, SectionCard, StatCard } from "@/components/layout/PageLayout";
-import { deleteDocument, fetchDocumentContent, fetchSubjectDocuments, uploadSubjectDocument } from "@/lib/document-api";
 import {
+  deleteDocument,
+  fetchDocumentContent,
+  fetchSubjectDocuments,
+  importGoogleDriveDocuments,
+  uploadSubjectDocument,
+} from "@/lib/document-api";
+import {
+  ACCEPTED_DOCUMENT_EXTENSIONS,
+  extractPastedFiles,
   formatDocumentUploadError,
   formatFileSize,
-  validateDocumentFile,
+  isImageFileType,
+  MAX_UPLOAD_BATCH_FILES,
+  validateDocumentBatch,
 } from "@/lib/document-helpers";
 import { extractApiError } from "@/lib/api-client";
 import { fetchSubjectQuizzes } from "@/lib/quiz-api";
 import { fetchSubject } from "@/lib/subject-api";
-import type { StudyDocument } from "@/types/document";
+import type { GoogleDriveImportItem, StudyDocument } from "@/types/document";
 import type { QuizSummary } from "@/types/quiz";
 import type { Subject } from "@/types/subject";
 
@@ -26,6 +37,7 @@ const difficultyLabels: Record<string, string> = {
 };
 
 export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
+  const drive = useGoogleDriveStatus();
   const fileInput = useRef<HTMLInputElement>(null);
   const [subject, setSubject] = useState<Subject | null>(null);
   const [documents, setDocuments] = useState<StudyDocument[]>([]);
@@ -33,6 +45,8 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [driveImporting, setDriveImporting] = useState(false);
   const [error, setError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [deleting, setDeleting] = useState<StudyDocument | null>(null);
@@ -67,27 +81,50 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
     void load();
   }, [load]);
 
-  async function upload(file: File) {
-    const fileError = validateDocumentFile(file);
-    if (fileError) {
-      setUploadError(fileError);
+  async function uploadMany(files: File[]) {
+    if (files.length === 0) return;
+    const batchError = validateDocumentBatch(files);
+    if (batchError) {
+      setUploadError(batchError);
       return;
     }
     setUploadError("");
     setUploading(true);
+    const errors: string[] = [];
     try {
-      await uploadSubjectDocument(subjectId, file);
+      for (const file of files) {
+        try {
+          await uploadSubjectDocument(subjectId, file);
+        } catch (cause) {
+          const msg = isAxiosError(cause)
+            ? formatDocumentUploadError(cause)
+            : cause instanceof Error
+              ? cause.message
+              : "Không thể tải tài liệu lên.";
+          errors.push(files.length > 1 ? `${file.name}: ${msg}` : msg);
+        }
+      }
       await load();
-    } catch (cause) {
-      setUploadError(
-        isAxiosError(cause)
-          ? formatDocumentUploadError(cause)
-          : cause instanceof Error
-            ? cause.message
-            : "Không thể tải tài liệu lên.",
-      );
+      if (errors.length > 0) {
+        setUploadError(errors.join(" · "));
+      }
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleImportFromDrive(items: GoogleDriveImportItem[]) {
+    if (items.length === 0) return;
+    setDriveImporting(true);
+    setUploadError("");
+    try {
+      await importGoogleDriveDocuments(subjectId, items);
+      setDrivePickerOpen(false);
+      await load();
+    } catch (cause) {
+      setUploadError(extractApiError(cause).message);
+    } finally {
+      setDriveImporting(false);
     }
   }
 
@@ -96,6 +133,10 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
     setPreviewOpen(true);
     setContent("");
     setContentError("");
+    if (isImageFileType(document.file_type) || document.file_type === "PDF") {
+      setContentLoading(false);
+      return;
+    }
     setContentLoading(true);
     try {
       setContent(await fetchDocumentContent(document.id));
@@ -122,17 +163,26 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
   }
 
   function onFileSelected(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
+    const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (file) void upload(file);
+    if (files.length > 0) void uploadMany(files);
   }
 
   function onFileDrop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setDragging(false);
     if (uploading) return;
-    const file = event.dataTransfer.files?.[0];
-    if (file) void upload(file);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length > 0) void uploadMany(files);
+  }
+
+  function onPasteFiles(event: ClipboardEvent<HTMLElement>) {
+    if (uploading) return;
+    const pasted = extractPastedFiles(event.clipboardData);
+    if (pasted.length > 0) {
+      event.preventDefault();
+      void uploadMany(pasted);
+    }
   }
 
   return (
@@ -144,6 +194,11 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
           <Link to="/subjects" className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium">
             <ArrowLeft className="size-4" /> Danh sách môn
           </Link>
+          {drive.status?.configured && drive.status.connected && (
+            <Button variant="outline" disabled={loading || uploading} onClick={() => setDrivePickerOpen(true)}>
+              <Cloud /> Chọn từ Drive
+            </Button>
+          )}
           <Button asChild variant="outline">
             <Link to="/quiz-generator" search={{ subjectId }}>
               <Sparkles /> Tạo đề AI
@@ -152,9 +207,10 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
           <input
             ref={fileInput}
             type="file"
-            accept=".pdf,.txt,application/pdf,text/plain"
+            multiple
+            accept={ACCEPTED_DOCUMENT_EXTENSIONS}
             className="sr-only"
-            aria-label="Chọn tệp PDF hoặc TXT"
+            aria-label="Chọn tệp PDF, TXT hoặc ảnh"
             onChange={onFileSelected}
           />
           <Button disabled={uploading || loading} onClick={() => fileInput.current?.click()}>
@@ -186,76 +242,93 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={onFileDrop}
-              className={`rounded-2xl transition ${dragging ? "ring-2 ring-primary bg-accent/20 p-2" : ""}`}
+              onPaste={onPasteFiles}
+              className={`rounded-2xl transition ${dragging ? "bg-accent/20 p-2 ring-2 ring-primary" : ""}`}
             >
               <div className="mb-5">
                 <h2 className="font-semibold text-ink">Tài liệu môn học</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Hỗ trợ PDF hoặc TXT (tối đa 10 MB). Bạn có thể kéo thả tệp trực tiếp vào khu vực này.</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Hỗ trợ PDF, TXT và ảnh PNG/JPG/WEBP (tối đa {MAX_UPLOAD_BATCH_FILES} tệp/lần, 50 MB/tệp). Kéo thả hoặc dán ảnh (Ctrl+V) trực tiếp vào đây.
+                </p>
               </div>
-            {uploadError && <p role="alert" className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{uploadError}</p>}
-            {loading ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">Đang tải dữ liệu…</p>
-            ) : documents.length === 0 ? (
-              <div className="rounded-2xl border border-dashed p-8 text-center">
-                <FileText className="mx-auto size-8 text-muted-foreground" />
-                <p className="mt-3 font-medium text-ink">Chưa có tài liệu</p>
-                <p className="mt-1 text-sm text-muted-foreground">Tải PDF hoặc TXT để lưu, xem nội dung trích xuất và tạo bộ đề AI.</p>
-                <Button className="mt-4" onClick={() => fileInput.current?.click()} disabled={uploading}>
-                  <Upload /> Chọn tệp
-                </Button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left text-sm">
-                  <thead>
-                    <tr className="border-b text-xs text-muted-foreground">
-                      <th className="px-3 py-3 font-medium">Tài liệu</th>
-                      <th className="px-3 py-3 font-medium">Định dạng</th>
-                      <th className="px-3 py-3 font-medium">Dung lượng</th>
-                      <th className="px-3 py-3 font-medium">Ngày tải</th>
-                      <th className="px-3 py-3 text-right font-medium">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {documents.map((document) => (
-                      <tr key={document.id}>
-                        <td className="px-3 py-4">
-                          <div className="flex items-center gap-3">
-                            <span className="grid size-9 place-items-center rounded-xl bg-accent text-primary">
-                              <FileText className="size-4" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="max-w-64 truncate font-medium text-ink" title={document.file_name}>{document.title}</p>
-                              <p className="max-w-64 truncate text-xs text-muted-foreground">{document.file_name}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-3 py-4">
-                          <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{document.file_type}</span>
-                        </td>
-                        <td className="px-3 py-4 text-muted-foreground">{formatFileSize(document.file_size)}</td>
-                        <td className="px-3 py-4 text-muted-foreground">{new Date(document.created_at).toLocaleDateString("vi-VN")}</td>
-                        <td className="px-3 py-4">
-                          <div className="flex justify-end gap-1">
-                            <Button asChild variant="outline" size="sm">
-                              <Link to="/quiz-generator" search={{ subjectId, documentId: document.id }}>
-                                <Sparkles /> Tạo đề AI
-                              </Link>
-                            </Button>
-                            <Button variant="ghost" size="icon" aria-label={`Xem nội dung ${document.title}`} onClick={() => void showContent(document)}>
-                              <Eye />
-                            </Button>
-                            <Button variant="ghost" size="icon" aria-label={`Xóa ${document.title}`} onClick={() => { setDeleteError(""); setDeleting(document); }}>
-                              <Trash2 className="text-destructive" />
-                            </Button>
-                          </div>
-                        </td>
+              {uploadError && <p role="alert" className="mb-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{uploadError}</p>}
+              {loading ? (
+                <p className="py-10 text-center text-sm text-muted-foreground">Đang tải dữ liệu…</p>
+              ) : documents.length === 0 ? (
+                <div className="rounded-2xl border border-dashed p-8 text-center">
+                  <FileText className="mx-auto size-8 text-muted-foreground" />
+                  <p className="mt-3 font-medium text-ink">Chưa có tài liệu</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Tải PDF, TXT hoặc ảnh để lưu, hỏi AI trực tiếp và tạo bộ đề.</p>
+                  <Button className="mt-4" onClick={() => fileInput.current?.click()} disabled={uploading}>
+                    <Upload /> Chọn tệp
+                  </Button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b text-xs text-muted-foreground">
+                        <th className="px-2 py-3 font-medium">Tài liệu</th>
+                        <th className="hidden px-2 py-3 font-medium sm:table-cell">Định dạng</th>
+                        <th className="hidden px-2 py-3 font-medium lg:table-cell">Dung lượng</th>
+                        <th className="hidden px-2 py-3 font-medium xl:table-cell">Ngày tải</th>
+                        <th className="px-2 py-3 text-right font-medium">Thao tác</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody className="divide-y">
+                      {documents.map((document) => {
+                        const isImg = isImageFileType(document.file_type);
+                        const isDrive = document.storage_provider === "GOOGLE_DRIVE";
+                        return (
+                          <tr key={document.id}>
+                            <td className="max-w-[200px] px-2 py-4 xl:max-w-72">
+                              <div className="flex items-center gap-2.5">
+                                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-primary">
+                                  {isImg ? <ImageIcon className="size-4" /> : <FileText className="size-4" />}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium text-ink" title={document.file_name}>{document.title}</p>
+                                  <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                                    <span className="truncate">{document.file_name}</span>
+                                    {isDrive && (
+                                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                        <Cloud className="size-2.5" /> Drive
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] text-muted-foreground lg:hidden">
+                                    {document.file_type} · {formatFileSize(document.file_size)}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="hidden whitespace-nowrap px-2 py-4 sm:table-cell">
+                              <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{document.file_type}</span>
+                            </td>
+                            <td className="hidden whitespace-nowrap px-2 py-4 text-muted-foreground lg:table-cell">{formatFileSize(document.file_size)}</td>
+                            <td className="hidden whitespace-nowrap px-2 py-4 text-muted-foreground xl:table-cell">{new Date(document.created_at).toLocaleDateString("vi-VN")}</td>
+                            <td className="whitespace-nowrap px-2 py-4">
+                              <div className="flex justify-end gap-1">
+                                <Button asChild variant="outline" size="sm">
+                                  <Link to="/quiz-generator" search={{ subjectId, documentId: document.id }}>
+                                    <Sparkles /> Tạo đề AI
+                                  </Link>
+                                </Button>
+                                <Button variant="ghost" size="icon" aria-label={`Xem nội dung ${document.title}`} onClick={() => void showContent(document)}>
+                                  <Eye />
+                                </Button>
+                                <Button variant="ghost" size="icon" aria-label={`Xóa ${document.title}`} onClick={() => { setDeleteError(""); setDeleting(document); }}>
+                                  <Trash2 className="text-destructive" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </SectionCard>
 
@@ -308,6 +381,14 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
         </>
       )}
 
+      <GoogleDrivePickerDialog
+        open={drivePickerOpen}
+        onOpenChange={setDrivePickerOpen}
+        driveStatus={drive.status}
+        busy={driveImporting}
+        onConfirm={(items) => void handleImportFromDrive(items)}
+      />
+
       <DocumentPreviewDialog
         open={previewOpen}
         onOpenChange={setPreviewOpen}
@@ -321,7 +402,11 @@ export function SubjectDocumentsPage({ subjectId }: { subjectId: string }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Xóa tài liệu này?</AlertDialogTitle>
-            <AlertDialogDescription>Tệp và nội dung trích xuất sẽ bị xóa. Các bộ đề đã tạo trước đó vẫn được giữ.</AlertDialogDescription>
+            <AlertDialogDescription>
+              {deleting?.storage_provider === "GOOGLE_DRIVE"
+                ? "Tài liệu sẽ được gỡ khỏi AI Study Assistant. Tệp gốc trên Google Drive của bạn vẫn được giữ nguyên."
+                : "Tệp và nội dung trích xuất sẽ bị xóa. Các bộ đề đã tạo trước đó vẫn được giữ."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
           <AlertDialogFooter>

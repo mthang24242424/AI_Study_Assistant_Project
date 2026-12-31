@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
-import { Download, ExternalLink, LoaderCircle, MessageSquareText, Sparkles, Upload } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
+import {
+  CheckCircle2,
+  Cloud,
+  FileText,
+  HardDrive,
+  Image as ImageIcon,
+  LoaderCircle,
+  Sparkles,
+  Upload,
+  X,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,16 +29,53 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DocumentAiChatPanel } from "@/components/pages/DocumentAiChatPanel";
-import { PdfSelectionViewer } from "@/components/pages/PdfSelectionViewer";
-import { getDocumentFileUrl } from "@/lib/document-api";
-import { formatFileSize } from "@/lib/document-helpers";
+import {
+  ACCEPTED_DOCUMENT_EXTENSIONS,
+  extractPastedFiles,
+  formatFileSize,
+  isImageFile,
+  MAX_UPLOAD_BATCH_FILES,
+} from "@/lib/document-helpers";
 import type { SubjectDetectionResult } from "@/lib/subject-detect";
-import type { StudyDocument } from "@/types/document";
+import type { DocumentStorageProvider, GoogleDriveStatus, StudyDocument } from "@/types/document";
 import type { Subject } from "@/types/subject";
+
+export { DocumentPreviewDialog } from "@/components/pages/DocumentPreviewDialog";
+export { DocumentMoveSubjectDialog } from "@/components/pages/DocumentMoveSubjectDialog";
 
 export interface DocumentWithSubject extends StudyDocument {
   subject_name: string;
+}
+
+export interface UploadProgressItem {
+  name: string;
+  progress: number;
+  status: "pending" | "uploading" | "done" | "error";
+  error?: string;
+}
+
+function FileThumb({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const img = isImageFile(file);
+
+  useEffect(() => {
+    if (!img || typeof URL.createObjectURL !== "function") {
+      setUrl(null);
+      return;
+    }
+    const created = URL.createObjectURL(file);
+    setUrl(created);
+    return () => URL.revokeObjectURL(created);
+  }, [file, img]);
+
+  if (img && url) {
+    return <img src={url} alt={file.name} className="size-9 shrink-0 rounded-lg object-cover" />;
+  }
+  return (
+    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-primary">
+      {img ? <ImageIcon className="size-4" /> : <FileText className="size-4" />}
+    </span>
+  );
 }
 
 export function DocumentUploadDialog({
@@ -38,9 +84,11 @@ export function DocumentUploadDialog({
   subjects,
   uploadSubjectId,
   onChangeSubjectId,
-  selectedFile,
-  onSelectFile,
+  selectedFiles,
+  onAddFiles,
+  onRemoveFile,
   uploading,
+  uploadProgress = [],
   uploadError,
   onSubmitUpload,
   creatingSubject,
@@ -51,15 +99,22 @@ export function DocumentUploadDialog({
   onSubmitNewSubject,
   detectingSubject = false,
   detectedSubject = null,
+  storageProvider = "LOCAL",
+  onChangeStorageProvider,
+  driveStatus = null,
+  onConnectDrive,
+  onOpenDrivePicker,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   subjects: Subject[];
   uploadSubjectId: string;
   onChangeSubjectId: (value: string) => void;
-  selectedFile: File | null;
-  onSelectFile: (file: File | null) => void;
+  selectedFiles: File[];
+  onAddFiles: (files: File[]) => void;
+  onRemoveFile: (index: number) => void;
   uploading: boolean;
+  uploadProgress?: UploadProgressItem[];
   uploadError: string;
   onSubmitUpload: (event: FormEvent<HTMLFormElement>) => void;
   creatingSubject: boolean;
@@ -70,22 +125,36 @@ export function DocumentUploadDialog({
   onSubmitNewSubject: (event: FormEvent<HTMLFormElement>) => void;
   detectingSubject?: boolean;
   detectedSubject?: SubjectDetectionResult | null;
+  storageProvider?: DocumentStorageProvider;
+  onChangeStorageProvider?: (provider: DocumentStorageProvider) => void;
+  driveStatus?: GoogleDriveStatus | null;
+  onConnectDrive?: () => void;
+  onOpenDrivePicker?: () => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0] ?? null;
+    const picked = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    onSelectFile(file);
+    if (picked.length > 0) onAddFiles(picked);
   }
 
   function handleDrop(event: DragEvent<HTMLButtonElement>) {
     event.preventDefault();
     setDragging(false);
     if (uploading) return;
-    const file = event.dataTransfer.files?.[0] ?? null;
-    if (file) onSelectFile(file);
+    const dropped = Array.from(event.dataTransfer.files ?? []);
+    if (dropped.length > 0) onAddFiles(dropped);
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
+    if (uploading || creatingSubject) return;
+    const pasted = extractPastedFiles(event.clipboardData);
+    if (pasted.length > 0) {
+      event.preventDefault();
+      onAddFiles(pasted);
+    }
   }
 
   return (
@@ -95,11 +164,11 @@ export function DocumentUploadDialog({
         if (!uploading && !creatingSubjectBusy) onOpenChange(next);
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl" onPaste={handlePaste}>
         <DialogHeader>
           <DialogTitle>Tải tài liệu học tập</DialogTitle>
           <DialogDescription>
-            Hỗ trợ PDF (có lớp chữ) hoặc TXT UTF-8 tối đa 10 MB. Không cần chọn môn học nếu muốn AI tự phân loại.
+            Hỗ trợ PDF, TXT và ảnh PNG/JPG/WEBP. Tối đa {MAX_UPLOAD_BATCH_FILES} tệp/lần, mỗi tệp ≤ 50 MB. Có thể kéo thả hoặc dán ảnh (Ctrl+V).
           </DialogDescription>
         </DialogHeader>
 
@@ -156,12 +225,24 @@ export function DocumentUploadDialog({
         ) : (
           <form onSubmit={onSubmitUpload} className="space-y-4">
             <div>
-              <p className="text-sm font-medium text-ink">1. Chọn hoặc kéo thả tệp PDF hoặc TXT</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-ink">1. Chọn, kéo thả hoặc dán tệp (Ctrl+V)</p>
+                {driveStatus?.configured && onOpenDrivePicker && driveStatus.connected && (
+                  <button
+                    type="button"
+                    onClick={onOpenDrivePicker}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    <Cloud className="size-3.5" /> Chọn từ Google Drive
+                  </button>
+                )}
+              </div>
               <input
                 ref={fileInput}
                 type="file"
-                accept=".pdf,.txt,application/pdf,text/plain"
-                aria-label="Chọn tệp PDF hoặc TXT"
+                multiple
+                accept={ACCEPTED_DOCUMENT_EXTENSIONS}
+                aria-label="Chọn tệp PDF, TXT hoặc ảnh"
                 className="sr-only"
                 onChange={handleFileChange}
               />
@@ -182,23 +263,116 @@ export function DocumentUploadDialog({
                 }`}
               >
                 <Upload className="size-6 text-primary" />
-                {selectedFile ? (
-                  <>
-                    <span className="text-sm font-medium text-ink">{selectedFile.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {formatFileSize(selectedFile.size)} · Nhấn hoặc kéo thả tệp khác để đổi
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-sm font-medium text-ink">
-                      {dragging ? "Thả tệp vào đây…" : "Kéo thả tệp vào đây hoặc nhấn để chọn"}
-                    </span>
-                    <span className="text-xs text-muted-foreground">PDF hoặc TXT, tối đa 10 MB</span>
-                  </>
-                )}
+                <span className="text-sm font-medium text-ink">
+                  {dragging ? "Thả tệp vào đây…" : "Kéo thả tệp, nhấn để chọn hoặc dán ảnh (Ctrl+V)"}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  PDF, TXT, PNG, JPG, WEBP · tối đa {MAX_UPLOAD_BATCH_FILES} tệp · mỗi tệp ≤ 50 MB
+                </span>
               </button>
+
+              {selectedFiles.length > 0 && (
+                <div className="mt-3 max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                  {selectedFiles.map((file, index) => {
+                    const progressItem = uploadProgress[index];
+                    return (
+                      <div
+                        key={`${file.name}-${file.size}-${index}`}
+                        className="flex items-center gap-2.5 rounded-xl border bg-background p-2 text-xs"
+                      >
+                        <FileThumb file={file} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium text-ink">{file.name}</p>
+                          <p className="text-muted-foreground">
+                            {formatFileSize(file.size)}
+                            {progressItem?.status === "uploading" && ` · Đang tải ${progressItem.progress}%`}
+                            {progressItem?.status === "done" && " · Hoàn tất"}
+                            {progressItem?.status === "error" && (
+                              <span className="text-destructive"> · {progressItem.error ?? "Lỗi"}</span>
+                            )}
+                          </p>
+                          {progressItem?.status === "uploading" && (
+                            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
+                              <div
+                                className="h-full bg-primary transition-all"
+                                style={{ width: `${progressItem.progress}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                        {progressItem?.status === "done" ? (
+                          <CheckCircle2 className="size-4 shrink-0 text-success" />
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={uploading}
+                            aria-label={`Bỏ chọn ${file.name}`}
+                            onClick={() => onRemoveFile(index)}
+                            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-ink disabled:opacity-50"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+
+            {onChangeStorageProvider && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-ink">2. Nơi lưu trữ</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    aria-pressed={storageProvider === "LOCAL"}
+                    onClick={() => onChangeStorageProvider("LOCAL")}
+                    className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-left text-xs transition ${
+                      storageProvider === "LOCAL"
+                        ? "border-primary bg-accent/40 text-ink"
+                        : "border-border text-muted-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    <HardDrive className="size-4 shrink-0 text-primary" />
+                    <span>
+                      <span className="block font-semibold text-ink">Máy chủ hệ thống</span>
+                      <span>Lưu trữ cục bộ (≤ 50 MB)</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploading || !driveStatus?.configured}
+                    aria-pressed={storageProvider === "GOOGLE_DRIVE"}
+                    onClick={() => {
+                      if (driveStatus?.connected) {
+                        onChangeStorageProvider("GOOGLE_DRIVE");
+                      } else if (onConnectDrive) {
+                        onConnectDrive();
+                      }
+                    }}
+                    className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                      storageProvider === "GOOGLE_DRIVE"
+                        ? "border-primary bg-accent/40 text-ink"
+                        : "border-border text-muted-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    <Cloud className="size-4 shrink-0 text-primary" />
+                    <span>
+                      <span className="block font-semibold text-ink">Google Drive của tôi</span>
+                      <span>
+                        {!driveStatus?.configured
+                          ? "Chưa cấu hình OAuth"
+                          : driveStatus.connected
+                            ? (driveStatus.google_email ?? "Đã kết nối")
+                            : "Nhấn để kết nối Drive"}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {detectingSubject && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -219,7 +393,8 @@ export function DocumentUploadDialog({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="upload-subject-select" className="text-sm font-medium text-ink">
-                  2. Môn học <span className="text-xs font-normal text-muted-foreground">(tùy chọn)</span>
+                  {onChangeStorageProvider ? "3." : "2."} Môn học{" "}
+                  <span className="text-xs font-normal text-muted-foreground">(tùy chọn)</span>
                 </label>
                 <button
                   type="button"
@@ -263,207 +438,16 @@ export function DocumentUploadDialog({
               >
                 Hủy
               </Button>
-              <Button type="submit" disabled={uploading || detectingSubject || !selectedFile}>
+              <Button type="submit" disabled={uploading || detectingSubject || selectedFiles.length === 0}>
                 {uploading ? <LoaderCircle className="animate-spin" /> : <Upload />}
-                {uploading ? "Đang tải lên…" : "Tải lên"}
+                {uploading
+                  ? "Đang tải lên…"
+                  : selectedFiles.length > 1
+                    ? `Tải lên ${selectedFiles.length} tệp`
+                    : "Tải lên"}
               </Button>
             </DialogFooter>
           </form>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function DocumentPreviewDialog({
-  open,
-  onOpenChange,
-  previewing,
-  content,
-  contentLoading,
-  contentError,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  previewing: (StudyDocument & { subject_name?: string }) | null;
-  content: string;
-  contentLoading: boolean;
-  contentError: string;
-}) {
-  const [chatOpen, setChatOpen] = useState(false);
-  const [selectedText, setSelectedText] = useState("");
-  const [selectedPage, setSelectedPage] = useState<number | null>(null);
-  const [currentPdfPage, setCurrentPdfPage] = useState<number>(1);
-  const [textFloatingAsk, setTextFloatingAsk] = useState<{ text: string; top: number; left: number } | null>(null);
-  const textContainerRef = useRef<HTMLDivElement>(null);
-  const capturePageImageRef = useRef<(() => string | null) | null>(null);
-  const isPdf = previewing?.file_type === "PDF";
-
-  useEffect(() => {
-    if (open) {
-      setChatOpen(false);
-      setSelectedText("");
-      setSelectedPage(null);
-      setCurrentPdfPage(1);
-      setTextFloatingAsk(null);
-    }
-  }, [open, previewing?.id]);
-
-  function handleAskSelection(text: string, pageNumber: number | null) {
-    setSelectedText(text);
-    setSelectedPage(pageNumber);
-    setChatOpen(true);
-  }
-
-  function handleTextMouseUp() {
-    const container = textContainerRef.current;
-    if (!container) return;
-    const selection = window.getSelection();
-    const picked = selection?.toString().trim() ?? "";
-    if (!selection || selection.rangeCount === 0 || picked.length < 2) {
-      setTextFloatingAsk(null);
-      return;
-    }
-    const range = selection.getRangeAt(0);
-    if (!container.contains(range.commonAncestorContainer)) {
-      setTextFloatingAsk(null);
-      return;
-    }
-    const rect = range.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
-    setTextFloatingAsk({
-      text: picked,
-      top: Math.max(8, rect.top - containerRect.top + container.scrollTop - 40),
-      left: Math.max(8, rect.left - containerRect.left + container.scrollLeft + rect.width / 2 - 44),
-    });
-  }
-
-  const fileUrl = previewing ? getDocumentFileUrl(previewing.id) : "";
-  const downloadUrl = previewing ? getDocumentFileUrl(previewing.id, true) : "";
-
-  const renderTextView = () =>
-    contentLoading ? (
-      <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" /> Đang tải nội dung…
-      </div>
-    ) : contentError ? (
-      <p role="alert" className="text-sm text-destructive">
-        {contentError}
-      </p>
-    ) : (
-      <div ref={textContainerRef} onMouseUp={handleTextMouseUp} className="relative">
-        <pre className="h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted/50 p-4 text-sm leading-6 text-ink">
-          {content}
-        </pre>
-        {textFloatingAsk && (
-          <button
-            type="button"
-            style={{ top: textFloatingAsk.top, left: textFloatingAsk.left }}
-            onMouseDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-            onClick={() => {
-              const picked = textFloatingAsk.text;
-              setTextFloatingAsk(null);
-              window.getSelection()?.removeAllRanges();
-              handleAskSelection(picked, null);
-            }}
-            className="absolute z-20 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-lg transition hover:bg-primary/90"
-          >
-            <Sparkles className="size-3.5" />
-            Hỏi AI
-          </button>
-        )}
-      </div>
-    );
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className={`max-h-[92vh] overflow-y-auto ${chatOpen ? "sm:max-w-6xl" : "sm:max-w-4xl"}`}
-      >
-        <DialogHeader>
-          <DialogTitle>{previewing?.title ?? "Xem tài liệu"}</DialogTitle>
-          <DialogDescription>
-            {previewing?.file_name}
-            {previewing?.subject_name ? ` · ${previewing.subject_name}` : ""}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-          <p className="text-xs text-muted-foreground">
-            {isPdf
-              ? "Bôi đen đoạn văn trên PDF để hỏi AI, hoặc bấm nút Hỏi AI để đặt câu hỏi bất kỳ."
-              : "Bôi đen nội dung văn bản để hỏi AI, hoặc bấm nút Hỏi AI."}
-          </p>
-          <Button
-            type="button"
-            variant={chatOpen ? "default" : "outline"}
-            size="sm"
-            onClick={() => setChatOpen((prev) => !prev)}
-          >
-            <MessageSquareText />
-            {chatOpen ? "Ẩn chat AI" : "Hỏi AI"}
-          </Button>
-        </div>
-
-        <div className={`grid gap-4 ${chatOpen ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
-          <div className="min-w-0">
-            {previewing && isPdf ? (
-              <PdfSelectionViewer
-                fileUrl={fileUrl}
-                fileName={previewing.file_name}
-                onAskSelection={(text, pageNumber) => handleAskSelection(text, pageNumber)}
-                onPageChange={setCurrentPdfPage}
-                capturePageImageRef={capturePageImageRef}
-              />
-            ) : (
-              renderTextView()
-            )}
-          </div>
-          {chatOpen && previewing && (
-            <DocumentAiChatPanel
-              documentId={previewing.id}
-              documentTitle={previewing.title}
-              selectedText={selectedText}
-              selectedPage={selectedPage}
-              currentPage={isPdf ? currentPdfPage : null}
-              {...(isPdf
-                ? { getPageImage: () => capturePageImageRef.current?.() ?? null }
-                : {})}
-              onClearSelectedText={() => {
-                setSelectedText("");
-                setSelectedPage(null);
-              }}
-              onClose={() => setChatOpen(false)}
-            />
-          )}
-        </div>
-
-        {previewing && (
-          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
-            <div className="flex flex-wrap gap-2">
-              <Button asChild variant="outline">
-                <a href={fileUrl} target="_blank" rel="noreferrer">
-                  <ExternalLink /> Mở tab mới
-                </a>
-              </Button>
-              <Button asChild variant="outline">
-                <a href={downloadUrl} download={previewing.file_name}>
-                  <Download /> Tải file gốc
-                </a>
-              </Button>
-            </div>
-            <Button asChild>
-              <Link
-                to="/quiz-generator"
-                search={{ subjectId: previewing.subject_id, documentId: previewing.id }}
-                onClick={() => onOpenChange(false)}
-              >
-                <Sparkles /> Tạo đề AI từ tài liệu này
-              </Link>
-            </Button>
-          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>
@@ -483,6 +467,7 @@ export function DocumentDeleteDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const isDrive = deleting?.storage_provider === "GOOGLE_DRIVE";
   return (
     <AlertDialog
       open={Boolean(deleting)}
@@ -494,7 +479,9 @@ export function DocumentDeleteDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Xóa tài liệu này?</AlertDialogTitle>
           <AlertDialogDescription>
-            Tệp và nội dung trích xuất sẽ bị xóa. Các bộ đề đã tạo trước đó vẫn được giữ.
+            {isDrive
+              ? "Tài liệu sẽ được gỡ khỏi AI Study Assistant. Tệp gốc trên Google Drive của bạn vẫn được giữ nguyên."
+              : "Tệp và nội dung trích xuất sẽ bị xóa. Các bộ đề đã tạo trước đó vẫn được giữ."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {deleteError && (

@@ -2,7 +2,7 @@
 
 **Tên dự án:** Hệ thống Trợ lý ôn thi thông minh tích hợp AI (AI Study
 Assistant)\
-**Phiên bản:** 1.3\
+**Phiên bản:** 1.4\
 **Loại hình dự án:** Ứng dụng Web -- Đồ án môn học cá nhân\
 **Trạng thái:** Bản đặc tả cập nhật, làm cơ sở phân tích, thiết kế, phát
 triển và kiểm thử
@@ -45,6 +45,20 @@ triển và kiểm thử
                                       đề, hỗ trợ đề cương ôn tập) với
                                       chống trùng lặp và xem trước
                                       trước khi nối.
+
+  1.4                                 Mở rộng quản lý tài liệu & AI đa
+                                      phương thức: hỗ trợ thêm ảnh
+                                      (`PNG`, `JPG`, `WEBP`), dán ảnh
+                                      `Ctrl+V`, kéo-thả & tải lên nhiều
+                                      tệp (tối đa 20 tệp/đợt), nâng
+                                      giới hạn dung lượng lên 50 MB/tệp
+                                      với streaming I/O; cho phép AI
+                                      đọc ảnh trực tiếp trong hỏi đáp
+                                      và tổng hợp nhiều tài liệu khi
+                                      sinh đề; tích hợp Google Drive 2
+                                      chiều (OAuth 2.0 `drive.file`,
+                                      chọn/nhập từ Drive, tải lên Drive
+                                      cá nhân, mã hóa token AES-256-GCM).
   -----------------------------------------------------------------------
 
 ## MỤC LỤC
@@ -83,8 +97,8 @@ Các chức năng chính:
 
 -   Đăng ký, đăng nhập và quản lý phiên truy cập.
 -   Tạo và quản lý môn học.
--   Tải lên, lưu trữ và quản lý tài liệu học tập định dạng PDF/TXT.
--   Trích xuất văn bản từ tài liệu.
+-   Tải lên, lưu trữ và quản lý tài liệu học tập định dạng PDF/TXT/PNG/JPG/WEBP (tối đa 20 tệp/đợt, 50 MB/tệp; hỗ trợ dán ảnh `Ctrl+V` và kết nối Google Drive 2 chiều).
+-   Trích xuất văn bản từ PDF/TXT và đọc trực tiếp ảnh/PDF đa phương thức qua AI.
 -   Tạo bộ câu hỏi trắc nghiệm bằng AI dựa trên nội dung người dùng cung
     cấp.
 -   Kiểm tra cấu trúc và tính hợp lệ của kết quả AI trước khi lưu.

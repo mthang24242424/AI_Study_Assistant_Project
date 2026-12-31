@@ -6,6 +6,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MathFigure } from "@/components/ui/MathFigure";
+import { hasMathMarkup, MathText } from "@/components/ui/MathText";
 import { fetchQuiz, updateQuiz, deleteQuiz, duplicateQuiz, updateQuestion, deleteQuestion } from "@/lib/quiz-api";
 import { extractApiError } from "@/lib/api-client";
 import type { PdfExportMode, QuizDetail, QuizDifficulty, QuizQuestion, QuizQuestionUpdatePayload } from "@/types/quiz";
@@ -187,7 +189,7 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard label="Câu hỏi" value={String(quiz.questionCount)} note="Trong bộ đề" icon={BookOpen} />
-            <StatCard label="Lượt thi" value={String(quiz.attemptCount)} note="Lượt thi thường đã kết thúc" icon={Clock3} tone="info" />
+            <StatCard label="Lượt thi" value={String(quiz.attemptCount)} note="Lượt thi đã chấm" icon={Clock3} tone="info" />
             <StatCard label="Điểm trung bình" value={quiz.averageScore === null ? "—" : quiz.averageScore.toFixed(2)} note="Trên thang điểm 10" icon={Check} tone="success" />
           </div>
           <SectionCard>
@@ -297,10 +299,16 @@ export function QuizDetailPage({ quizId }: { quizId: string }) {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>Sửa câu hỏi</DialogTitle><DialogDescription>Nội dung đã chụp trong các lượt thi trước được giữ nguyên.</DialogDescription></DialogHeader>
           {questionDraft && <form onSubmit={(event) => void saveQuestion(event)} className="space-y-4">
-            <label className="block space-y-2 text-sm font-medium text-ink">Nội dung câu hỏi<textarea required maxLength={10000} className={textareaClass} value={questionDraft.question_text} onChange={(event) => setQuestionDraft({ ...questionDraft, question_text: event.target.value })} /></label>
-            <div className="grid gap-3 sm:grid-cols-2">{(["A", "B", "C", "D"] as const).map((key) => <label key={key} className="block space-y-2 text-sm font-medium text-ink">Lựa chọn {key}<Input required maxLength={2000} value={questionDraft.options[key]} onChange={(event) => setQuestionDraft({ ...questionDraft, options: { ...questionDraft.options, [key]: event.target.value } })} /></label>)}</div>
+            <div className="space-y-2">
+              <label className="block space-y-2 text-sm font-medium text-ink">Nội dung câu hỏi<textarea required maxLength={10000} className={textareaClass} value={questionDraft.question_text} onChange={(event) => setQuestionDraft({ ...questionDraft, question_text: event.target.value })} /></label>
+              {hasMathMarkup(questionDraft.question_text) && <div className="rounded-xl border border-dashed bg-muted/20 p-2.5 text-sm text-ink"><MathText text={questionDraft.question_text} className="whitespace-pre-wrap leading-6" /></div>}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">{(["A", "B", "C", "D"] as const).map((key) => <div key={key} className="space-y-1.5"><label className="block space-y-2 text-sm font-medium text-ink">Lựa chọn {key}<Input required maxLength={2000} value={questionDraft.options[key]} onChange={(event) => setQuestionDraft({ ...questionDraft, options: { ...questionDraft.options, [key]: event.target.value } })} /></label>{hasMathMarkup(questionDraft.options[key]) && <div className="rounded-lg bg-muted/30 px-2.5 py-1 text-xs text-ink"><MathText text={questionDraft.options[key]} /></div>}</div>)}</div>
             <label className="block space-y-2 text-sm font-medium text-ink">Đáp án đúng<select className={selectClass} value={questionDraft.correct_answer} onChange={(event) => { if (isAnswerOption(event.target.value)) setQuestionDraft({ ...questionDraft, correct_answer: event.target.value }); }}><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option></select></label>
-            <label className="block space-y-2 text-sm font-medium text-ink">Giải thích<textarea required maxLength={10000} className={textareaClass} value={questionDraft.explanation} onChange={(event) => setQuestionDraft({ ...questionDraft, explanation: event.target.value })} /></label>
+            <div className="space-y-2">
+              <label className="block space-y-2 text-sm font-medium text-ink">Giải thích<textarea required maxLength={10000} className={textareaClass} value={questionDraft.explanation} onChange={(event) => setQuestionDraft({ ...questionDraft, explanation: event.target.value })} /></label>
+              {hasMathMarkup(questionDraft.explanation) && <div className="rounded-xl border border-dashed bg-muted/20 p-2.5 text-sm text-ink"><MathText text={questionDraft.explanation} className="whitespace-pre-wrap leading-6" /></div>}
+            </div>
             <label className="block space-y-2 text-sm font-medium text-ink">Tham chiếu nguồn<Input maxLength={2000} value={questionDraft.source_reference ?? ""} onChange={(event) => setQuestionDraft({ ...questionDraft, source_reference: event.target.value || null })} /></label>
             {questionError && <p role="alert" className="text-sm text-destructive">{questionError}</p>}
             <DialogFooter><Button type="button" variant="outline" onClick={() => setQuestionToEdit(null)} disabled={questionBusy}>Hủy</Button><Button type="submit" disabled={questionBusy || !questionDraft.question_text.trim() || !questionDraft.explanation.trim() || (["A", "B", "C", "D"] as const).some((key) => !questionDraft.options[key].trim())}>{questionBusy ? <LoaderCircle className="animate-spin" /> : <Check />}Lưu câu hỏi</Button></DialogFooter>
@@ -348,20 +356,21 @@ function QuestionCard({ question, onEdit, onDelete }: { question: QuizQuestion; 
   return (
     <article className="rounded-2xl border p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Câu {question.order_index}</p><div className="flex gap-1"><Button variant="ghost" size="sm" onClick={onEdit}><Pencil /> Sửa</Button><Button variant="ghost" size="sm" className="text-destructive" onClick={onDelete}><Trash2 /> Xóa</Button></div></div>
-      <h3 className="mt-2 font-medium leading-6 text-ink">{question.question_text}</h3>
+      <h3 className="mt-2 font-medium leading-6 text-ink"><MathText text={question.question_text} /></h3>
+      <MathFigure figure={question.figure ?? null} />
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {(["A", "B", "C", "D"] as const).map((key) => {
           const correct = question.correct_answer === key;
           return (
             <div key={key} className={"flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm " + (correct ? "bg-success-soft text-success" : "bg-muted/60 text-ink")}>
-              <span className="font-semibold">{key}.</span><span className="flex-1">{question.options[key]}</span>
+              <span className="font-semibold">{key}.</span><span className="flex-1"><MathText text={question.options[key]} /></span>
               {correct && <span className="text-xs font-medium">Đáp án đúng</span>}
             </div>
           );
         })}
       </div>
       <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2">
-        <div><p className="text-xs font-medium text-muted-foreground">Giải thích</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">{question.explanation}</p></div>
+        <div><p className="text-xs font-medium text-muted-foreground">Giải thích</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink"><MathText text={question.explanation} /></p></div>
         <div><p className="text-xs font-medium text-muted-foreground">Tham chiếu nguồn</p><p className="mt-1 text-sm text-ink">{question.source_reference || "Chưa có tham chiếu nguồn"}</p></div>
       </div>
     </article>

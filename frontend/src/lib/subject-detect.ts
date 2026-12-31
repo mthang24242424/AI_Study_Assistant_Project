@@ -91,7 +91,7 @@ const DOMAIN_RULES: { subjectName: string; field: string; keywords: string[] }[]
 
 function cleanFileNameToSubject(fileName: string): string {
   const base = fileName
-    .replace(/\.(pdf|txt)$/i, "")
+    .replace(/\.(pdf|txt|png|jpg|jpeg|webp)$/i, "")
     .replace(/[-_]+\d{8,}$/g, "")
     .replace(/[_-]+/g, " ")
     .trim();

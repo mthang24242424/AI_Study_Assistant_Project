@@ -4,13 +4,16 @@ import {
   ChevronLeft,
   ChevronRight,
   LoaderCircle,
+  Pencil,
   Trash2,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MathFigure } from "@/components/ui/MathFigure";
+import { hasMathMarkup, MathText } from "@/components/ui/MathText";
 import { Textarea } from "@/components/ui/textarea";
 import {
   DIFFICULTIES,
@@ -70,79 +73,199 @@ function QuestionEditor({
   onOptionChange: (key: (typeof OPTION_KEYS)[number], value: string) => void;
   onDelete: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
+
   return (
     <section className="min-w-0 rounded-3xl bg-card p-5 shadow-sm">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="font-semibold text-ink">Câu {index + 1}</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onDelete}
-          aria-label={"Xóa câu " + (index + 1)}
-        >
-          <Trash2 className="text-destructive" /> Xóa câu
-        </Button>
-      </div>
-      <label className="mb-4 block space-y-2 text-sm font-medium text-ink">
-        Nội dung câu hỏi
-        <Textarea
-          rows={3}
-          value={question.question_text}
-          onChange={(event) => onChange({ question_text: event.target.value })}
-        />
-      </label>
-      <fieldset className="grid gap-3 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-medium text-ink">
-          Bốn lựa chọn · chọn đáp án đúng
-        </legend>
-        {OPTION_KEYS.map((key) => (
-          <label
-            key={key}
-            className={
-              "flex items-start gap-3 rounded-xl border p-3 " +
-              (question.correct_answer === key
-                ? "border-success bg-success-soft/50"
-                : "border-border")
-            }
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h2 className="font-semibold text-ink">Câu {index + 1}</h2>
+          <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {editing ? "Đang chỉnh sửa" : "Xem trước đã biên dịch"}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant={editing ? "default" : "outline"}
+            size="sm"
+            onClick={() => setEditing((current) => !current)}
           >
-            <input
-              type="radio"
-              name={"correct-" + index}
-              checked={question.correct_answer === key}
-              onChange={() => onChange({ correct_answer: key })}
-              aria-label={"Đặt " + key + " là đáp án đúng"}
-              className="mt-1 accent-[var(--primary)]"
+            {editing ? <Check className="size-4" /> : <Pencil className="size-4" />}
+            {editing ? "Xong" : "Chỉnh sửa"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onDelete}
+            aria-label={"Xóa câu " + (index + 1)}
+          >
+            <Trash2 className="text-destructive" /> Xóa câu
+          </Button>
+        </div>
+      </div>
+
+      {!editing ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-muted/20 p-4">
+            <MathText
+              text={question.question_text}
+              className="whitespace-pre-wrap text-base font-medium leading-7 text-ink"
             />
-            <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold">
-              {key}
-            </span>
-            <Input
-              aria-label={"Lựa chọn " + key + " câu " + (index + 1)}
-              value={question.options[key] ?? ""}
-              onChange={(event) => onOptionChange(key, event.target.value)}
+            <MathFigure figure={question.figure ?? null} />
+          </div>
+
+          <fieldset className="grid gap-3 sm:grid-cols-2">
+            <legend className="mb-2 text-xs font-medium text-muted-foreground">
+              Nhấp vào phương án để chọn đáp án đúng
+            </legend>
+            {OPTION_KEYS.map((key) => {
+              const isCorrect = question.correct_answer === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={"Chọn " + key + " là đáp án đúng"}
+                  aria-pressed={isCorrect}
+                  onClick={() => onChange({ correct_answer: key })}
+                  className={
+                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition " +
+                    (isCorrect
+                      ? "border-success bg-success-soft/60 text-success"
+                      : "border-border bg-card text-ink hover:border-primary/40 hover:bg-muted/30")
+                  }
+                >
+                  <span
+                    className={
+                      "grid size-6 shrink-0 place-items-center rounded-md text-xs font-semibold " +
+                      (isCorrect ? "bg-success text-primary-foreground" : "bg-muted text-ink")
+                    }
+                  >
+                    {key}
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm leading-6">
+                    <MathText text={question.options[key] ?? ""} />
+                  </span>
+                  {isCorrect && (
+                    <span className="shrink-0 rounded-full bg-card px-2 py-0.5 text-[11px] font-semibold text-success shadow-xs">
+                      Đáp án đúng
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </fieldset>
+
+          <div className="grid gap-4 rounded-2xl border bg-muted/15 p-4 md:grid-cols-2">
+            <div>
+              <p className="mb-1 text-xs font-medium text-muted-foreground">Giải thích</p>
+              <MathText
+                text={question.explanation || "Chưa có giải thích"}
+                className="whitespace-pre-wrap text-sm leading-6 text-ink"
+              />
+            </div>
+            <div>
+              <p className="mb-1 text-xs font-medium text-muted-foreground">Tham chiếu nguồn</p>
+              <MathText
+                text={question.source_reference || "Chưa có tham chiếu nguồn"}
+                className="text-sm leading-6 text-ink"
+              />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <label className="block space-y-2 text-sm font-medium text-ink">
+            Nội dung câu hỏi
+            <Textarea
+              rows={3}
+              value={question.question_text}
+              onChange={(event) => onChange({ question_text: event.target.value })}
             />
           </label>
-        ))}
-      </fieldset>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <label className="space-y-2 text-sm font-medium text-ink">
-          Giải thích
-          <Textarea
-            rows={3}
-            value={question.explanation}
-            onChange={(event) => onChange({ explanation: event.target.value })}
-          />
-        </label>
-        <label className="space-y-2 text-sm font-medium text-ink">
-          Tham chiếu nguồn
-          <Textarea
-            rows={3}
-            value={question.source_reference ?? ""}
-            onChange={(event) => onChange({ source_reference: event.target.value || null })}
-            placeholder="Mục hoặc phần liên quan (nếu có)"
-          />
-        </label>
-      </div>
+          {(question.figure || hasMathMarkup(question.question_text)) && (
+            <div className="rounded-2xl border border-dashed bg-muted/20 p-3 text-sm text-ink">
+              <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Xem trước hiển thị Toán học
+              </p>
+              <MathText text={question.question_text} className="whitespace-pre-wrap leading-6" />
+              <MathFigure figure={question.figure ?? null} />
+            </div>
+          )}
+
+          <fieldset className="grid gap-3 sm:grid-cols-2">
+            <legend className="mb-2 text-sm font-medium text-ink">
+              Bốn lựa chọn · chọn đáp án đúng
+            </legend>
+            {OPTION_KEYS.map((key) => {
+              const optionValue = question.options[key] ?? "";
+              return (
+                <div
+                  key={key}
+                  className={
+                    "space-y-2 rounded-xl border p-3 " +
+                    (question.correct_answer === key
+                      ? "border-success bg-success-soft/50"
+                      : "border-border")
+                  }
+                >
+                  <label className="flex items-start gap-3">
+                    <input
+                      type="radio"
+                      name={"correct-" + index}
+                      checked={question.correct_answer === key}
+                      onChange={() => onChange({ correct_answer: key })}
+                      aria-label={"Đặt " + key + " là đáp án đúng"}
+                      className="mt-2.5 accent-[var(--primary)]"
+                    />
+                    <span className="mt-1.5 grid size-6 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold">
+                      {key}
+                    </span>
+                    <Input
+                      aria-label={"Lựa chọn " + key + " câu " + (index + 1)}
+                      value={optionValue}
+                      onChange={(event) => onOptionChange(key, event.target.value)}
+                    />
+                  </label>
+                  {hasMathMarkup(optionValue) && (
+                    <div className="rounded-lg bg-card/80 px-2.5 py-1.5 text-sm text-ink">
+                      <MathText text={optionValue} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </fieldset>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <label className="block space-y-2 text-sm font-medium text-ink">
+                Giải thích
+                <Textarea
+                  rows={3}
+                  value={question.explanation}
+                  onChange={(event) => onChange({ explanation: event.target.value })}
+                />
+              </label>
+              {hasMathMarkup(question.explanation) && (
+                <div className="rounded-xl border border-dashed bg-muted/20 p-2.5 text-sm leading-6 text-ink">
+                  <MathText text={question.explanation} className="whitespace-pre-wrap" />
+                </div>
+              )}
+            </div>
+            <label className="block space-y-2 text-sm font-medium text-ink">
+              Tham chiếu nguồn
+              <Textarea
+                rows={3}
+                value={question.source_reference ?? ""}
+                onChange={(event) => onChange({ source_reference: event.target.value || null })}
+                placeholder="Mục hoặc phần liên quan (nếu có)"
+              />
+            </label>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -240,7 +363,7 @@ export function QuizPreviewSection(props: PreviewProps | SavedProps) {
   return (
     <PageLayout
       title="Xem trước bộ đề"
-      description="Rà soát và chỉnh sửa câu hỏi. Chưa có bộ đề nào được lưu chính thức."
+      description="Rà soát công thức đã biên dịch và chỉnh sửa nếu cần. Chưa có bộ đề nào được lưu chính thức."
       action={
         <Button variant="outline" onClick={onCancel} disabled={saving}>
           <ArrowLeft /> Hủy xem trước
@@ -346,7 +469,7 @@ export function QuizPreviewSection(props: PreviewProps | SavedProps) {
                 current={safePage}
                 onSelect={onCurrentPageChange}
               />
-              <div className="mt-5 flex flex-col gap-2">
+              <div className="mt-5 hidden flex-col gap-2 xl:flex">
                 <Button
                   onClick={onSave}
                   disabled={saving || questions.length === 0 || !title.trim()}

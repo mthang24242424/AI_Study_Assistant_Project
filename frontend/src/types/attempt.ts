@@ -1,3 +1,5 @@
+import type { QuestionFigure } from "@/types/figure";
+
 export interface AttemptQuestion {
   attempt_answer_id: string;
   question_id: string | null;
@@ -7,6 +9,7 @@ export interface AttemptQuestion {
   correct_answer: "A" | "B" | "C" | "D" | null;
   explanation: string | null;
   order_index: number;
+  figure?: QuestionFigure | null;
 }
 
 export interface Attempt {

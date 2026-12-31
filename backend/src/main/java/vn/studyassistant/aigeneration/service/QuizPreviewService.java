@@ -213,14 +213,18 @@ public class QuizPreviewService {
 		for (int index = 0; index < questions.size(); index++) {
 			GeneratedQuestion question = questions.get(index);
 			try {
+				String figureJson = (question.figure() == null || question.figure().isNull())
+						? null
+						: objectMapper.writeValueAsString(question.figure());
 				jdbcTemplate.update(
 						"""
-								INSERT INTO questions(id, quiz_id, content, options, correct_answer, explanation, source_reference, order_index, created_at, updated_at)
-								VALUES (?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?)
+								INSERT INTO questions(id, quiz_id, content, options, correct_answer, explanation, source_reference, figure_json, order_index, created_at, updated_at)
+								VALUES (?, ?, ?, CAST(? AS jsonb), ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)
 								""",
 						UUID.randomUUID(), quizId, question.questionText().strip(),
 						objectMapper.writeValueAsString(question.options()), question.correctAnswer().trim(),
-						question.explanation().strip(), normalizeReference(question.sourceReference()), startOrder + index + 1,
+						question.explanation().strip(), normalizeReference(question.sourceReference()),
+						figureJson, startOrder + index + 1,
 						Timestamp.from(now), Timestamp.from(now));
 			} catch (Exception exception) {
 				throw new IllegalStateException("Không thể lưu câu hỏi đã xác nhận", exception);

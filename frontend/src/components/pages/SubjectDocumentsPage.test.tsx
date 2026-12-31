@@ -9,16 +9,27 @@ const api = vi.hoisted(() => ({
   fetchSubject: vi.fn(),
   fetchSubjectDocuments: vi.fn(),
   uploadSubjectDocument: vi.fn(),
+  importGoogleDriveDocuments: vi.fn(),
   fetchDocumentContent: vi.fn(),
   deleteDocument: vi.fn(),
   fetchSubjectQuizzes: vi.fn(),
+  fetchGoogleDriveStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/subject-api", () => ({ fetchSubject: api.fetchSubject }));
 vi.mock("@/lib/quiz-api", () => ({ fetchSubjectQuizzes: api.fetchSubjectQuizzes }));
+vi.mock("@/lib/google-drive-api", () => ({
+  fetchGoogleDriveStatus: api.fetchGoogleDriveStatus,
+  fetchGoogleDriveAuthUrl: vi.fn(),
+  disconnectGoogleDrive: vi.fn(),
+  fetchGoogleDrivePickerToken: vi.fn(),
+  fetchGoogleDriveFiles: vi.fn().mockResolvedValue([]),
+  openGoogleDrivePicker: vi.fn(),
+}));
 vi.mock("@/lib/document-api", () => ({
   fetchSubjectDocuments: api.fetchSubjectDocuments,
   uploadSubjectDocument: api.uploadSubjectDocument,
+  importGoogleDriveDocuments: api.importGoogleDriveDocuments,
   fetchDocumentContent: api.fetchDocumentContent,
   getDocumentFileUrl: (id: string, download = false) =>
     `/api/documents/${id}/file${download ? "?download=true" : ""}`,
@@ -45,7 +56,8 @@ const subject = {
 };
 const document = {
   id: "document-1", subject_id: "subject-1", title: "Chương tế bào", file_name: "cells.pdf",
-  file_type: "PDF" as const, file_size: 2048, created_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
+  file_type: "PDF" as const, file_size: 2048, storage_provider: "LOCAL" as const,
+  created_at: "2026-12-02T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
 };
 
 function makeUploadError(status: number, code: string, message: string) {
@@ -63,6 +75,16 @@ describe("SubjectDocumentsPage", () => {
     api.fetchDocumentContent.mockResolvedValue("Nội dung trích xuất từ PDF");
     api.deleteDocument.mockResolvedValue(undefined);
     api.fetchSubjectQuizzes.mockResolvedValue({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0 });
+    api.fetchGoogleDriveStatus.mockResolvedValue({
+      configured: false,
+      connected: false,
+      google_email: null,
+      picker_enabled: false,
+      client_id: null,
+      api_key: null,
+      app_id: null,
+      folder_id: null,
+    });
   });
 
   afterEach(() => {
@@ -86,9 +108,9 @@ describe("SubjectDocumentsPage", () => {
     render(<SubjectDocumentsPage subjectId="subject-1" />);
     await screen.findByText("Chưa có tài liệu");
     const file = new File(["%PDF-1.7"], "cells.pdf", { type: "application/pdf" });
-    Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 });
+    Object.defineProperty(file, "size", { value: 50 * 1024 * 1024 });
 
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), { target: { files: [file] } });
 
     expect(await screen.findByText("cells.pdf")).toBeInTheDocument();
     expect(api.uploadSubjectDocument).toHaveBeenCalledWith("subject-1", file);
@@ -96,8 +118,8 @@ describe("SubjectDocumentsPage", () => {
   });
 
   it.each([
-    [413, "FILE_TOO_LARGE", "Tệp vượt quá 10 MB. Hãy chọn tệp nhỏ hơn."],
-    [415, "UNSUPPORTED_FILE_TYPE", "Tệp không đúng định dạng. Chỉ chấp nhận PDF hoặc TXT hợp lệ."],
+    [413, "FILE_TOO_LARGE", "Tệp vượt quá 50 MB. Hãy chọn tệp nhỏ hơn."],
+    [415, "UNSUPPORTED_FILE_TYPE", "Tệp không đúng định dạng. Chỉ chấp nhận PDF, TXT hoặc ảnh PNG/JPG/WEBP hợp lệ."],
     [422, "NO_EXTRACTABLE_TEXT", "PDF không có lớp văn bản để trích xuất."],
   ])("shows a clear upload error for HTTP %s", async (status, code, message) => {
     api.uploadSubjectDocument.mockRejectedValue(makeUploadError(status, code, message));
@@ -105,32 +127,32 @@ describe("SubjectDocumentsPage", () => {
     await screen.findByText("Chưa có tài liệu");
     const file = new File(["invalid"], "bad.pdf", { type: "application/pdf" });
 
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), { target: { files: [file] } });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 
-  it("rejects unsupported extensions and files larger than 10 MB before uploading", async () => {
+  it("rejects unsupported extensions and files larger than 50 MB before uploading", async () => {
     render(<SubjectDocumentsPage subjectId="subject-1" />);
     await screen.findByText("Chưa có tài liệu");
 
     const docxFile = new File(["docx"], "notes.docx", {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), {
       target: { files: [docxFile] },
     });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Chỉ chấp nhận tệp PDF hoặc TXT hợp lệ.",
+      "Chỉ chấp nhận tệp PDF, TXT hoặc ảnh PNG/JPG/WEBP hợp lệ.",
     );
     expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
 
     const oversizedFile = new File(["%PDF-1.7"], "large.pdf", { type: "application/pdf" });
-    Object.defineProperty(oversizedFile, "size", { value: 11 * 1024 * 1024 });
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+    Object.defineProperty(oversizedFile, "size", { value: 51 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), {
       target: { files: [oversizedFile] },
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(/vượt quá giới hạn 10 MB/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/vượt quá giới hạn 50 MB/);
     expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
   });
 

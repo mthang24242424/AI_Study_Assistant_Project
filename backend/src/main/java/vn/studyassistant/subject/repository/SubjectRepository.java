@@ -30,6 +30,8 @@ public interface SubjectRepository extends JpaRepository<Subject, UUID> {
 
 	Optional<Subject> findByIdAndUserIdAndDeletedAtIsNull(UUID id, UUID userId);
 
+	Optional<Subject> findFirstByUserIdAndNameIgnoreCaseAndDeletedAtIsNull(UUID userId, String name);
+
 	@Modifying
 	@Query(value = "update quizzes set deleted_at = :deletedAt, updated_at = :deletedAt where subject_id = :subjectId and deleted_at is null", nativeQuery = true)
 	int softDeleteActiveQuizzes(@Param("subjectId") UUID subjectId, @Param("deletedAt") Instant deletedAt);

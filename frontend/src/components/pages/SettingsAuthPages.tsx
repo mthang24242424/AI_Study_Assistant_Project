@@ -1,7 +1,8 @@
-import { Bell, BookOpen, Check, Globe2, LockKeyhole, Palette, UserRound } from "lucide-react";
+import { Bell, BookOpen, Check, Cloud, Globe2, LockKeyhole, Palette, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { PageLayout, SectionCard } from "@/components/layout/PageLayout";
+import { GoogleDriveConnectCard, useGoogleDriveStatus } from "@/components/pages/GoogleDrivePickerDialog";
 import { useAuth } from "@/hooks/use-auth";
 import { extractApiError } from "@/lib/api-client";
 import { loadStudyPreferences, QUESTION_COUNT_PRESETS, saveStudyPreferences, type StudyPreferences } from "@/lib/study-preferences";
@@ -10,11 +11,13 @@ import { DIFFICULTIES, isDifficulty, parseQuestionCount } from "@/components/pag
 const settingsSections = [
   { id: "profile", label: "Hồ sơ", icon: UserRound },
   { id: "preferences", label: "Tùy chọn ôn tập", icon: Palette },
+  { id: "integrations", label: "Kết nối Drive", icon: Cloud },
   { id: "notifications", label: "Thông báo", icon: Bell },
   { id: "security", label: "Bảo mật", icon: LockKeyhole },
 ];
 
 export function SettingsPage() {
+  const drive = useGoogleDriveStatus();
   const [prefs, setPrefs] = useState<StudyPreferences>(() => loadStudyPreferences());
   const [savedNotice, setSavedNotice] = useState("");
   const [activeSection, setActiveSection] = useState("profile");
@@ -124,6 +127,18 @@ export function SettingsPage() {
             </div>
             {savedNotice && <p role="status" className="mt-3 text-xs font-medium text-success">{savedNotice}</p>}
             <p className="mt-4 flex items-center gap-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><Globe2 className="size-4" /> Ngôn ngữ giao diện: Tiếng Việt.</p>
+          </SectionCard>
+          <SectionCard id="integrations">
+            <h2 className="font-semibold text-ink">Kết nối Google Drive</h2>
+            <p className="mt-1 mb-4 text-sm text-muted-foreground">
+              Liên kết Google Drive cá nhân để tải tệp lớn lên Drive của bạn và chọn tài liệu trực tiếp từ Drive.
+            </p>
+            <GoogleDriveConnectCard
+              status={drive.status}
+              loading={drive.loading}
+              returnTo="/settings"
+              onRefresh={() => void drive.refresh()}
+            />
           </SectionCard>
           <SectionCard id="notifications">
             <h2 className="font-semibold text-ink">Thông báo</h2>

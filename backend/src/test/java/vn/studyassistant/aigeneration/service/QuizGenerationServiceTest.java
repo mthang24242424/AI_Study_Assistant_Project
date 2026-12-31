@@ -325,9 +325,9 @@ class QuizGenerationServiceTest {
 
 		ArgumentCaptor<String> userPromptCaptor = ArgumentCaptor.forClass(String.class);
 		verify(client, times(2)).generateFromFile(any(), userPromptCaptor.capture(), eq("https://files/abc"), eq("application/pdf"));
-		assertThat(userPromptCaptor.getAllValues().get(0)).contains("NỬA ĐẦU");
+		assertThat(userPromptCaptor.getAllValues().get(0)).contains("PHÂN CHIA PHẠM VI ĐỢT 1/2", "phần thứ 1/2");
 		assertThat(userPromptCaptor.getAllValues().get(1))
-				.contains("CÁC CHƯƠNG ĐÃ KHAI THÁC Ở ĐỢT 1", "Chương 1", "Chương 4");
+				.contains("PHÂN CHIA PHẠM VI ĐỢT 2/2", "CÁC CHƯƠNG ĐÃ KHAI THÁC Ở CÁC ĐỢT TRƯỚC", "Chương 1", "Chương 4");
 	}
 
 	@Test
@@ -371,8 +371,140 @@ class QuizGenerationServiceTest {
 		@SuppressWarnings("unchecked")
 		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
 		verify(previewService).create(eq(userId), eq(request.subjectId()), eq("HARD"), savedCaptor.capture());
-		assertThat(savedCaptor.getValue().stream().map(GeneratedQuestion::questionText).toList())
+		assertThat(savedCaptor.getValue().stream().map(q -> q.questionText()).toList())
 				.containsExactly("Giữ lại Q1?");
+	}
+
+	@Test
+	void generatesQuizFromMultipleDocumentsIncludingImageAndPdf() throws Exception {
+		var documentRepository = mock(vn.studyassistant.document.repository.StudyDocumentRepository.class);
+		var fileStorage = mock(vn.studyassistant.document.service.FileStorageService.class);
+		var geminiFileService = mock(GeminiFileService.class);
+		var contentResolver = mock(vn.studyassistant.document.service.DocumentContentResolver.class);
+		var multiService = new QuizGenerationService(
+				rateLimit, promptBuilder, client, new AIResponseParser(new ObjectMapper()),
+				new AIResponseValidator(), previewService, subjectRepository,
+				documentRepository, fileStorage, geminiFileService, contentResolver, jdbcTemplate, 0L);
+
+		UUID subjectId = UUID.randomUUID();
+		UUID pdfId = UUID.randomUUID();
+		UUID imgId = UUID.randomUUID();
+		var pdfDoc = new vn.studyassistant.document.entity.StudyDocument(
+				subjectId, userId, "Đề cương", "decuong.pdf", "PDF", "decuong.pdf", 2048L, "Nội dung PDF");
+		var imgDoc = new vn.studyassistant.document.entity.StudyDocument(
+				subjectId, userId, "Sơ đồ", "sodo.png", "PNG", "sodo.png", 1024L, "");
+
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(subjectId, userId))
+				.thenReturn(Optional.of(new Subject(userId, "Sinh học", null)));
+		when(geminiFileService.isConfigured()).thenReturn(true);
+		when(documentRepository.findByIdAndUserId(pdfId, userId)).thenReturn(Optional.of(pdfDoc));
+		when(documentRepository.findByIdAndUserId(imgId, userId)).thenReturn(Optional.of(imgDoc));
+		when(geminiFileService.getOrUploadFile(any(), eq("decuong.pdf"), eq("application/pdf"), eq(2048L), any()))
+				.thenReturn(new GeminiFileService.CachedFile("https://files/pdf1", "application/pdf", "files/pdf1", Instant.now().plusSeconds(3600)));
+		when(geminiFileService.getOrUploadFile(any(), eq("sodo.png"), eq("image/png"), eq(1024L), any()))
+				.thenReturn(new GeminiFileService.CachedFile("https://files/img1", "image/png", "files/img1", Instant.now().plusSeconds(3600)));
+		when(client.generateFromFiles(any(), any(), anyList())).thenReturn(jsonOf("Câu từ ảnh và PDF?"));
+		when(previewService.create(eq(userId), eq(subjectId), eq("MEDIUM"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		multiService.generate(userId, new GenerateQuizRequest(
+				subjectId, null, 5, GenerateQuizRequest.Difficulty.MEDIUM, null, List.of(pdfId, imgId), null));
+
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeminiClient.FilePart>> partsCaptor = ArgumentCaptor.forClass(List.class);
+		verify(client).generateFromFiles(any(), any(), partsCaptor.capture());
+		assertThat(partsCaptor.getValue()).hasSize(2);
+	}
+
+	@Test
+	void fallsBackToExtractedTextWhenDrivePdfReturnsInvalidJson() throws Exception {
+		var documentRepository = mock(vn.studyassistant.document.repository.StudyDocumentRepository.class);
+		var fileStorage = mock(vn.studyassistant.document.service.FileStorageService.class);
+		var geminiFileService = mock(GeminiFileService.class);
+		var contentResolver = mock(vn.studyassistant.document.service.DocumentContentResolver.class);
+		var multiService = new QuizGenerationService(
+				rateLimit, promptBuilder, client, new AIResponseParser(new ObjectMapper()),
+				new AIResponseValidator(), previewService, subjectRepository,
+				documentRepository, fileStorage, geminiFileService, contentResolver, jdbcTemplate, 0L);
+
+		UUID subjectId = UUID.randomUUID();
+		UUID pdfId = UUID.randomUUID();
+		String extractedMath = "Hàm số bậc ba y = x^3 - 3x có cực đại tại x = -1 và cực tiểu tại x = 1. ".repeat(5);
+		var drivePdf = new vn.studyassistant.document.entity.StudyDocument(
+				subjectId, userId, "Đề Toán THPT", "toan.pdf", "PDF", "drive:abc", 15_900_000L, extractedMath,
+				"GOOGLE_DRIVE", "abc", "https://drive.google.com/file/d/abc/view");
+
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(subjectId, userId))
+				.thenReturn(Optional.of(new Subject(userId, "Toán học", null)));
+		when(geminiFileService.isConfigured()).thenReturn(true);
+		when(documentRepository.findByIdAndUserId(pdfId, userId)).thenReturn(Optional.of(drivePdf));
+		when(geminiFileService.getOrUploadFile(any(), eq("toan.pdf"), eq("application/pdf"), eq(15_900_000L), any()))
+				.thenReturn(new GeminiFileService.CachedFile("https://files/toan", "application/pdf", "files/toan", Instant.now().plusSeconds(3600)));
+		when(client.generateFromFiles(any(), any(), anyList())).thenReturn("{not-valid-json");
+		when(client.generate(any())).thenReturn(jsonOf("Hàm số đạt cực đại tại điểm nào?"));
+		when(previewService.create(eq(userId), eq(subjectId), eq("MEDIUM"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		multiService.generate(userId, new GenerateQuizRequest(
+				subjectId, null, 5, GenerateQuizRequest.Difficulty.MEDIUM, null, List.of(pdfId), null));
+
+		verify(geminiFileService).evict(any());
+		verify(client).generate(any());
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(subjectId), eq("MEDIUM"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue().stream().map(q -> q.questionText()).toList())
+				.containsExactly("Hàm số đạt cực đại tại điểm nào?");
+	}
+
+	@Test
+	void topsUpMissingQuestionsWithinSingleQuotaWhenDuplicatesDropCount() {
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), "x".repeat(200), 10, GenerateQuizRequest.Difficulty.MEDIUM);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Toán học", null)));
+		when(client.generate(any())).thenReturn(
+				jsonOf("Q1?", "Q2?", "Q3?", "Q4?", "Q5?", "Q6?", "Q7?", "Q8?", "Q1?", "Q2?"),
+				jsonOf("Q9?", "Q10?", "Q11?"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("MEDIUM"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		service.generate(userId, request);
+
+		verify(rateLimit, times(1)).checkAndReserve(userId);
+		ArgumentCaptor<PromptBuilder.Prompt> promptCaptor = ArgumentCaptor.forClass(PromptBuilder.Prompt.class);
+		verify(client, times(2)).generate(promptCaptor.capture());
+		assertThat(promptCaptor.getAllValues().get(1).userContent()).contains("Q1?", "Q8?");
+
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(request.subjectId()), eq("MEDIUM"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue().stream().map(q -> q.questionText()).toList())
+				.hasSize(10)
+				.containsExactly("Q1?", "Q2?", "Q3?", "Q4?", "Q5?", "Q6?", "Q7?", "Q8?", "Q9?", "Q10?");
+	}
+
+	@Test
+	void keepsAccumulatedQuestionsIfTopUpCallFails() {
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), "x".repeat(200), 10, GenerateQuizRequest.Difficulty.MEDIUM);
+		LocalDate reservationDate = LocalDate.of(2026, 12, 30);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Toán học", null)));
+		when(rateLimit.checkAndReserve(userId)).thenReturn(reservationDate);
+		when(client.generate(any()))
+				.thenReturn(jsonOf("Q1?", "Q2?", "Q3?", "Q4?", "Q5?", "Q6?", "Q7?", "Q8?", "Q1?", "Q2?"))
+				.thenThrow(new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "Overloaded"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("MEDIUM"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		service.generate(userId, request);
+
+		verify(rateLimit, never()).releaseOnFailure(userId, reservationDate);
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(request.subjectId()), eq("MEDIUM"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue()).hasSize(8);
 	}
 
 	@Test
@@ -381,6 +513,56 @@ class QuizGenerationServiceTest {
 		assertThat(QuizGenerationService.extractChapterLabel("Chương 5: Chu kì tế bào - Bài 16")).isEqualTo("Chương 5");
 		assertThat(QuizGenerationService.extractChapterLabel("Chapter IV - Section 2")).isEqualTo("Chapter IV");
 		assertThat(QuizGenerationService.extractChapterLabel("Chuyên đề nâng cao")).isEqualTo("Chuyên đề nâng cao");
+	}
+
+	@Test
+	void retriesSecondBatchOnceOnTransientServiceUnavailable() {
+		String firstHalf = "NOI_DUNG_CHUONG_1_2. ".repeat(120);
+		String secondHalf = "NOI_DUNG_CHUONG_3_4. ".repeat(120);
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), firstHalf + "\n" + secondHalf, 40, GenerateQuizRequest.Difficulty.MEDIUM);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Toán học", null)));
+		when(client.generate(any()))
+				.thenReturn(jsonOf("Câu đợt 1?"))
+				.thenThrow(new GeminiException(HttpStatus.SERVICE_UNAVAILABLE, "503 high demand"))
+				.thenReturn(jsonOf("Câu đợt 2?"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("MEDIUM"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		service.generate(userId, request);
+
+		verify(client, times(3)).generate(any());
+		@SuppressWarnings("unchecked")
+		ArgumentCaptor<List<GeneratedQuestion>> savedCaptor = ArgumentCaptor.forClass(List.class);
+		verify(previewService).create(eq(userId), eq(request.subjectId()), eq("MEDIUM"), savedCaptor.capture());
+		assertThat(savedCaptor.getValue().stream().map(q -> q.questionText()).toList())
+				.containsExactly("Câu đợt 1?", "Câu đợt 2?");
+	}
+
+	@Test
+	void emitsOrderedProgressEventsForSingleAndMultiBatchGeneration() {
+		GenerateQuizRequest request = new GenerateQuizRequest(
+				UUID.randomUUID(), "Nội dung học tập dài ".repeat(30), 40, GenerateQuizRequest.Difficulty.HARD);
+		when(subjectRepository.findByIdAndUserIdAndDeletedAtIsNull(request.subjectId(), userId))
+				.thenReturn(Optional.of(new Subject(userId, "Toán học", null)));
+		when(client.generate(any())).thenReturn(
+				jsonOf("Câu đợt 1 số 1?", "Câu đợt 1 số 2?"),
+				jsonOf("Câu đợt 2 số 1?", "Câu đợt 2 số 2?"));
+		when(previewService.create(eq(userId), eq(request.subjectId()), eq("HARD"), anyList()))
+				.thenReturn(new QuizPreviewResponse(UUID.randomUUID(), Instant.now(), List.of()));
+
+		List<vn.studyassistant.aigeneration.dto.QuizGenerationProgressEvent> events = new java.util.ArrayList<>();
+		service.generate(userId, request, events::add);
+
+		assertThat(events).isNotEmpty();
+		assertThat(events.getFirst().stage()).isEqualTo("PREPARING");
+		assertThat(events.getLast().stage()).isEqualTo("COMPLETED");
+		assertThat(events.getLast().percent()).isEqualTo(100);
+		assertThat(events).anyMatch(e -> "GENERATING".equals(e.stage()) && "PENDING".equals(e.batchStatus()) && Integer.valueOf(0).equals(e.batchIndex()));
+		assertThat(events).anyMatch(e -> "GENERATING".equals(e.stage()) && "DONE".equals(e.batchStatus()) && Integer.valueOf(0).equals(e.batchIndex()));
+		assertThat(events).anyMatch(e -> "GENERATING".equals(e.stage()) && "DONE".equals(e.batchStatus()) && Integer.valueOf(1).equals(e.batchIndex()));
+		assertThat(events).anyMatch(e -> "FINALIZING".equals(e.stage()));
 	}
 
 	private GenerateQuizRequest request(String text) {

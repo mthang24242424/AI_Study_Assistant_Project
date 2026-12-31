@@ -30,8 +30,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import vn.studyassistant.aigeneration.service.AIResponseValidator;
 import vn.studyassistant.export.dto.PdfExportRequest;
 import vn.studyassistant.export.service.PdfRichText.ScriptPosition;
 import vn.studyassistant.export.service.PdfRichText.StyledLine;
@@ -130,13 +132,9 @@ public class PdfExportService {
 		ExportConfig config = resolveConfig(quiz, questions.size(), request);
 
 		try (PDDocument document = new PDDocument();
-				ByteArrayOutputStream output = new ByteArrayOutputStream();
-				InputStream fontStream = getClass().getResourceAsStream("/fonts/NotoSans.ttf")) {
-			if (fontStream == null) {
-				throw new IllegalStateException("Không tìm thấy font Noto Sans");
-			}
-			PDType0Font font = PDType0Font.load(document, fontStream);
-			Layout layout = new Layout(document, font, config);
+				ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+			List<PDType0Font> fonts = loadPdfFonts(document);
+			Layout layout = new Layout(document, fonts, config);
 
 			PDDocumentInformation info = document.getDocumentInformation();
 			info.setTitle(layout.sanitizeSingleLine(PdfRichText.stripTags(config.title(), config.richText())));
@@ -168,19 +166,64 @@ public class PdfExportService {
 		}
 	}
 
+	private List<PDType0Font> loadPdfFonts(PDDocument document) throws IOException {
+		List<PDType0Font> loaded = new ArrayList<>();
+		try (InputStream mainStream = getClass().getResourceAsStream("/fonts/NotoSans.ttf")) {
+			if (mainStream == null) {
+				throw new IllegalStateException("Không tìm thấy font Noto Sans");
+			}
+			loaded.add(PDType0Font.load(document, mainStream));
+		}
+		for (String resource : List.of("/fonts/KaTeX_Main-Regular.ttf", "/fonts/KaTeX_Size1-Regular.ttf")) {
+			try (InputStream stream = getClass().getResourceAsStream(resource)) {
+				if (stream != null) {
+					loaded.add(PDType0Font.load(document, stream));
+				}
+			}
+		}
+		return loaded;
+	}
+
+	private JsonNode readFigure(String json) {
+		if (json == null || json.isBlank()) {
+			return null;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(json);
+			return (node == null || node.isNull() || !node.isObject()) ? null : node;
+		} catch (IOException ignored) {
+			return null;
+		}
+	}
+
 	private List<Question> resolveQuestions(UUID quizId, List<PdfExportRequest.QuestionOverride> overrides) {
 		if (overrides == null) {
 			List<Question> loaded = jdbcTemplate.query("""
-					SELECT content, options::text AS options_json, correct_answer, explanation, source_reference
+					SELECT content, options::text AS options_json, correct_answer, explanation, source_reference,
+					       figure_json::text AS figure_json
 					FROM questions WHERE quiz_id = ? ORDER BY order_index
 					""",
-					(rs, row) -> new Question(
-							rs.getString("content"),
-							readOptions(rs.getString("options_json")),
-							safeTrim(rs.getString("correct_answer")),
-							rs.getString("explanation"),
-							rs.getString("source_reference"),
-							TextAlign.LEFT),
+					(rs, row) -> {
+						Map<String, String> rawOptions = readOptions(rs.getString("options_json"));
+						Map<String, String> cleanOptions = new LinkedHashMap<>();
+						for (Map.Entry<String, String> entry : rawOptions.entrySet()) {
+							cleanOptions.put(entry.getKey(), AIResponseValidator.sanitizeDisplayText(entry.getValue()));
+						}
+						JsonNode figure = null;
+						try {
+							figure = readFigure(rs.getString("figure_json"));
+						} catch (java.sql.SQLException ignored) {
+							// Backward-compatible with test ResultSets that omit figure_json
+						}
+						return new Question(
+								AIResponseValidator.sanitizeDisplayText(rs.getString("content")),
+								cleanOptions,
+								safeTrim(rs.getString("correct_answer")),
+								AIResponseValidator.sanitizeDisplayText(rs.getString("explanation")),
+								rs.getString("source_reference"),
+								TextAlign.LEFT,
+								figure);
+					},
 					quizId);
 			if (loaded.isEmpty()) {
 				throw new ResponseStatusException(HttpStatus.CONFLICT, "Bộ đề chưa có câu hỏi để xuất PDF");
@@ -208,19 +251,20 @@ public class PdfExportService {
 					throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 							"Mỗi câu hỏi cần đủ 4 phương án A, B, C, D");
 				}
-				normalizedOptions.put(key, value.trim());
+				normalizedOptions.put(key, AIResponseValidator.sanitizeDisplayText(value.trim()));
 			}
 			String correct = safeTrim(override.correctAnswer()).toUpperCase(Locale.ROOT);
 			if (!OPTION_KEYS.contains(correct)) {
 				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Đáp án đúng phải thuộc A, B, C hoặc D");
 			}
 			resolved.add(new Question(
-					override.content(),
+					AIResponseValidator.sanitizeDisplayText(override.content()),
 					normalizedOptions,
 					correct,
-					override.explanation(),
+					AIResponseValidator.sanitizeDisplayText(override.explanation()),
 					override.sourceReference(),
-					parseAlignOrFallback(override.align(), TextAlign.LEFT)));
+					parseAlignOrFallback(override.align(), TextAlign.LEFT),
+					override.figure()));
 		}
 		return resolved;
 	}
@@ -492,7 +536,7 @@ public class PdfExportService {
 	private record Quiz(String title, String subjectName, String difficulty) { }
 
 	private record Question(String content, Map<String, String> options, String correctAnswer,
-			String explanation, String sourceReference, TextAlign align) { }
+			String explanation, String sourceReference, TextAlign align, JsonNode figure) { }
 
 	private record CalloutLine(String prefix, StyledLine styled, float size, float lineHeight,
 			Color prefixColor, Color textColor, boolean prefixBold) { }
@@ -501,7 +545,8 @@ public class PdfExportService {
 
 	private static final class Layout {
 		private final PDDocument document;
-		private final PDType0Font font;
+		private final List<PDType0Font> fonts;
+		private final PDType0Font primaryFont;
 		private final ExportConfig config;
 		private final TypographyMetrics metrics;
 		private final Palette palette;
@@ -509,6 +554,7 @@ public class PdfExportService {
 		private final float contentWidth;
 		private final float marginBottom;
 		private final float usableHeight;
+		private final Map<Integer, PDType0Font> fontLookupCache = new HashMap<>();
 		private final Map<Integer, Boolean> glyphSupportCache = new HashMap<>();
 		private final float optionLabelWidth;
 
@@ -516,9 +562,10 @@ public class PdfExportService {
 		private PDPageContentStream stream;
 		private float y;
 
-		private Layout(PDDocument document, PDType0Font font, ExportConfig config) throws IOException {
+		private Layout(PDDocument document, List<PDType0Font> fonts, ExportConfig config) throws IOException {
 			this.document = document;
-			this.font = font;
+			this.fonts = fonts;
+			this.primaryFont = fonts.getFirst();
 			this.config = config;
 			this.metrics = config.metrics();
 			this.palette = config.palette();
@@ -1052,10 +1099,13 @@ public class PdfExportService {
 				calloutTotalHeight += 2 * CALLOUT_PAD_Y;
 			}
 
+			float figureHeight = PdfFigureRenderer.measureHeight(question.figure());
+			float figureGap = figureHeight > 0f ? 6f : 0f;
 			float dividerHeight = drawDivider
 					? (config.showQuestionDivider() ? DIVIDER_SPACE_BEFORE + DIVIDER_SPACE_AFTER : 10f)
 					: 8f;
 			float blockHeight = stemLines.size() * metrics.lineHeight
+					+ figureHeight + figureGap
 					+ STEM_TO_OPTIONS_GAP
 					+ optionsHeight
 					+ (hasCallout ? CALLOUT_GAP_TOP + calloutTotalHeight : 0f)
@@ -1086,6 +1136,26 @@ public class PdfExportService {
 							metrics.bodySize, INK, question.align());
 				}
 				y -= metrics.lineHeight;
+			}
+			if (figureHeight > 0f) {
+				if (y - (figureHeight + figureGap) < marginBottom) {
+					newPage();
+				}
+				y -= 3f;
+				PdfFigureRenderer.RichTextHelper textHelper = new PdfFigureRenderer.RichTextHelper() {
+					@Override
+					public float width(String text, float size) throws IOException {
+						return textWidth(sanitizeText(text), size);
+					}
+
+					@Override
+					public void draw(String text, float xPos, float yPos, float size, Color color,
+							boolean bold, boolean italic) throws IOException {
+						drawTextOn(stream, sanitizeText(text), xPos, yPos, size, color, bold, italic);
+					}
+				};
+				PdfFigureRenderer.draw(stream, question.figure(), marginX, y, contentWidth, textHelper);
+				y -= (figureHeight + 3f);
 			}
 			y -= STEM_TO_OPTIONS_GAP;
 
@@ -1596,29 +1666,83 @@ public class PdfExportService {
 					// Strip invisible formatting characters
 				} else if (Character.isISOControl(codePoint)) {
 					result.append(' ');
+				} else if (supportsCodePoint(codePoint)) {
+					result.appendCodePoint(codePoint);
+				} else if (codePoint == '\u2260') {
+					result.append("!=");
+				} else if (codePoint == '\u2209') {
+					result.append(" không thuộc ");
 				} else {
-					result.appendCodePoint(supportsCodePoint(codePoint) ? codePoint : '?');
+					result.append('?');
 				}
 			}
 			return result.toString();
 		}
 
-		private boolean supportsCodePoint(int codePoint) {
-			return glyphSupportCache.computeIfAbsent(codePoint, cp -> {
-				CmapLookup cmap = font.getCmapLookup();
-				if (cmap != null && cmap.getGlyphId(cp) == 0) return false;
-				try {
-					font.encode(new String(Character.toChars(cp)));
-					return true;
-				} catch (IllegalArgumentException | IOException ignored) {
-					return false;
+		private PDType0Font resolveFont(int codePoint) {
+			if (fontLookupCache.containsKey(codePoint)) {
+				return fontLookupCache.get(codePoint);
+			}
+			PDType0Font matched = null;
+			for (PDType0Font candidate : fonts) {
+				CmapLookup cmap = candidate.getCmapLookup();
+				if (cmap != null && cmap.getGlyphId(codePoint) == 0) {
+					continue;
 				}
-			});
+				try {
+					candidate.encode(new String(Character.toChars(codePoint)));
+					matched = candidate;
+					break;
+				} catch (IllegalArgumentException | IOException ignored) {
+					// Try next fallback font
+				}
+			}
+			fontLookupCache.put(codePoint, matched);
+			return matched;
+		}
+
+		private boolean supportsCodePoint(int codePoint) {
+			return glyphSupportCache.computeIfAbsent(codePoint, cp -> resolveFont(cp) != null);
+		}
+
+		private record FontRun(PDType0Font font, String text) { }
+
+		private List<FontRun> splitByFont(String text) {
+			List<FontRun> runs = new ArrayList<>();
+			if (text == null || text.isEmpty()) {
+				return runs;
+			}
+			PDType0Font currentFont = null;
+			StringBuilder buf = new StringBuilder();
+			for (int offset = 0; offset < text.length();) {
+				int cp = text.codePointAt(offset);
+				offset += Character.charCount(cp);
+				PDType0Font f = resolveFont(cp);
+				if (f == null) {
+					f = primaryFont;
+				}
+				if (currentFont == null || currentFont != f) {
+					if (!buf.isEmpty()) {
+						runs.add(new FontRun(currentFont, buf.toString()));
+						buf.setLength(0);
+					}
+					currentFont = f;
+				}
+				buf.appendCodePoint(cp);
+			}
+			if (!buf.isEmpty()) {
+				runs.add(new FontRun(currentFont, buf.toString()));
+			}
+			return runs;
 		}
 
 		private float textWidth(String text, float size) throws IOException {
 			if (text == null || text.isEmpty()) return 0f;
-			return font.getStringWidth(text) * size / 1000f;
+			float total = 0f;
+			for (FontRun run : splitByFont(text)) {
+				total += run.font().getStringWidth(run.text()) * size / 1000f;
+			}
+			return total;
 		}
 
 		private void drawText(String text, float x, float yPos, float size, Color color, boolean bold)
@@ -1629,25 +1753,31 @@ public class PdfExportService {
 		private void drawTextOn(PDPageContentStream target, String text, float x, float yPos, float size,
 				Color color, boolean bold, boolean italic) throws IOException {
 			if (text == null || text.isEmpty()) return;
-			target.beginText();
-			target.setFont(font, size);
-			target.setNonStrokingColor(color);
-			if (bold) {
-				target.setStrokingColor(color);
-				target.setLineWidth(size * 0.026f);
-				target.setLineJoinStyle(1);
-				target.setRenderingMode(RenderingMode.FILL_STROKE);
-			} else {
-				target.setRenderingMode(RenderingMode.FILL);
+			float cursorX = x;
+			for (FontRun run : splitByFont(text)) {
+				PDType0Font runFont = run.font();
+				float runWidth = runFont.getStringWidth(run.text()) * size / 1000f;
+				target.beginText();
+				target.setFont(runFont, size);
+				target.setNonStrokingColor(color);
+				if (bold) {
+					target.setStrokingColor(color);
+					target.setLineWidth(size * 0.026f);
+					target.setLineJoinStyle(1);
+					target.setRenderingMode(RenderingMode.FILL_STROKE);
+				} else {
+					target.setRenderingMode(RenderingMode.FILL);
+				}
+				if (italic) {
+					target.setTextMatrix(new Matrix(1f, 0f, ITALIC_SHEAR, 1f, cursorX, yPos));
+				} else {
+					target.newLineAtOffset(cursorX, yPos);
+				}
+				target.showText(run.text());
+				target.endText();
+				if (bold) target.setRenderingMode(RenderingMode.FILL);
+				cursorX += runWidth;
 			}
-			if (italic) {
-				target.setTextMatrix(new Matrix(1f, 0f, ITALIC_SHEAR, 1f, x, yPos));
-			} else {
-				target.newLineAtOffset(x, yPos);
-			}
-			target.showText(text);
-			target.endText();
-			if (bold) target.setRenderingMode(RenderingMode.FILL);
 		}
 
 		private void fillRect(float x, float yBottom, float width, float height, Color color) throws IOException {

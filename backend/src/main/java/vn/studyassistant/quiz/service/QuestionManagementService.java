@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import vn.studyassistant.quiz.dto.QuestionUpdateRequest;
@@ -33,13 +34,18 @@ public class QuestionManagementService {
 	public QuizQuestionResponse update(UUID userId, UUID questionId, QuestionUpdateRequest request) {
 		validate(request);
 		Question question = findOwnedActiveQuestion(userId, questionId, false);
+		JsonNode effectiveFigure = request.figure() != null && !request.figure().isNull()
+				? request.figure()
+				: readFigure(question.figureJson());
+		String figureJson = toFigureJson(effectiveFigure);
 		jdbcTemplate.update("""
 				UPDATE questions SET content = ?, options = ?::jsonb, correct_answer = ?,
-					explanation = ?, source_reference = ?, updated_at = ? WHERE id = ?
+					explanation = ?, source_reference = ?, figure_json = CAST(? AS jsonb), updated_at = ? WHERE id = ?
 				""", request.questionText().strip(), toJson(request.options()), request.correctAnswer(),
-				request.explanation().strip(), normalize(request.sourceReference()), Timestamp.from(Instant.now()), questionId);
+				request.explanation().strip(), normalize(request.sourceReference()), figureJson, Timestamp.from(Instant.now()), questionId);
 		return new QuizQuestionResponse(questionId, request.questionText().strip(), request.options(),
-				request.correctAnswer(), request.explanation().strip(), normalize(request.sourceReference()), question.orderIndex());
+				request.correctAnswer(), request.explanation().strip(), normalize(request.sourceReference()),
+				question.orderIndex(), effectiveFigure);
 	}
 
 	@Transactional
@@ -60,11 +66,11 @@ public class QuestionManagementService {
 		String lock = lockQuiz ? " FOR UPDATE OF qz" : "";
 		try {
 			return jdbcTemplate.queryForObject("""
-					SELECT qu.quiz_id, qu.order_index
+					SELECT qu.quiz_id, qu.order_index, qu.figure_json::text AS figure_json
 					FROM questions qu JOIN quizzes qz ON qz.id = qu.quiz_id
 					JOIN subjects s ON s.id = qz.subject_id
 					WHERE qu.id = ? AND s.user_id = ? AND s.deleted_at IS NULL AND qz.deleted_at IS NULL
-					""" + lock, (rs, row) -> new Question(rs.getObject(1, UUID.class), rs.getInt(2)), questionId, userId);
+					""" + lock, (rs, row) -> new Question(rs.getObject(1, UUID.class), rs.getInt(2), rs.getString(3)), questionId, userId);
 		} catch (EmptyResultDataAccessException exception) {
 			throw notFound();
 		}
@@ -92,7 +98,30 @@ public class QuestionManagementService {
 		}
 	}
 
+	private JsonNode readFigure(String figureJson) {
+		if (figureJson == null || figureJson.isBlank()) {
+			return null;
+		}
+		try {
+			JsonNode node = objectMapper.readTree(figureJson);
+			return node == null || node.isNull() ? null : node;
+		} catch (Exception exception) {
+			return null;
+		}
+	}
+
+	private String toFigureJson(JsonNode figure) {
+		if (figure == null || figure.isNull()) {
+			return null;
+		}
+		try {
+			return objectMapper.writeValueAsString(figure);
+		} catch (JsonProcessingException exception) {
+			throw new IllegalArgumentException("Không thể lưu hình minh họa câu hỏi", exception);
+		}
+	}
+
 	private String normalize(String value) { return value == null || value.isBlank() ? null : value.strip(); }
 	private ResponseStatusException notFound() { return new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy câu hỏi"); }
-	private record Question(UUID quizId, int orderIndex) { }
+	private record Question(UUID quizId, int orderIndex, String figureJson) { }
 }

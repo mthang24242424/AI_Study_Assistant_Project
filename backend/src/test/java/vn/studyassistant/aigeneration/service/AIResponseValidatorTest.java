@@ -89,6 +89,26 @@ class AIResponseValidatorTest {
 	}
 
 	@Test
+	void sanitizesMathLatexSymbolsIntoReadableUnicode() {
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\sqrt{2}$"))
+				.isEqualTo("√2");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\sin x$"))
+				.isEqualTo("sin x");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\forall x \\in \\mathbb{R}$"))
+				.isEqualTo("∀ x ∈ ℝ");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\dfrac{1}{2}$"))
+				.isEqualTo("1/2");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\mathbb{R} \\setminus \\{-1\\}$"))
+				.isEqualTo("ℝ \\ {-1}");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$S_\\max$"))
+				.isEqualTo("S_max");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$S_\\min$"))
+				.isEqualTo("S_min");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$1 + 2 + \\cdots + n$"))
+				.isEqualTo("1 + 2 + ... + n");
+	}
+
+	@Test
 	void filtersNearDuplicateRephrasedQuestionsAcrossBatches() {
 		String q10 = "Trong chu kì tế bào ở sinh vật nhân thực, sự kiện quan trọng nào diễn ra chủ yếu ở pha S của kì trung gian?";
 		String q34 = "Sự kiện cốt lõi nào diễn ra ở pha S của kì trung gian trong chu kì tế bào ở sinh vật nhân thực?";
@@ -103,6 +123,21 @@ class AIResponseValidatorTest {
 				List.of(question(q34), question(q40), question(qDistinct)), 5, seen);
 
 		assertThat(result.stream().map(q -> q.questionText()).toList()).containsExactly(qDistinct);
+	}
+
+	@Test
+	void keepsDistinctMathIntegralQuestionsWithDifferentNumbers() {
+		String q1 = "Cho hàm số f(x) liên tục trên R thỏa mãn f(4 - x) = f(x) và tích phân từ 0 đến 4 của f(x)dx = 5. Tính tích phân từ 0 đến 4 của x.f(x)dx.";
+		String q2 = "Cho hàm số f(x) có đạo hàm liên tục trên đoạn [0; 1] thỏa mãn f(1) = 3 và tích phân từ 0 đến 1 của x.f'(x)dx = 5. Tính giá trị của tích phân từ 0 đến 1 của f(x)dx.";
+		String q3 = "Cho hàm số f(x) liên tục trên đoạn [0; 2] thỏa mãn f(2 - x) = f(x) và tích phân từ 0 đến 2 của f(x)dx = 6. Tính tích phân từ 0 đến 2 của x.f(x)dx.";
+		String q2DuplicateSameNumbers = "Cho hàm số f(x) có đạo hàm liên tục trên [0; 1], biết f(1) = 3 và tích phân từ 0 đến 1 của x.f'(x)dx = 5. Giá trị tích phân từ 0 đến 1 của f(x)dx là:";
+
+		List<GeneratedQuestion> result = validator.validateAndDeduplicate(
+				List.of(question(q1), question(q2), question(q3), question(q2DuplicateSameNumbers)),
+				10,
+				java.util.Set.of());
+
+		assertThat(result.stream().map(q -> q.questionText()).toList()).containsExactly(q1, q2, q3);
 	}
 
 	@Test
@@ -190,6 +225,83 @@ class AIResponseValidatorTest {
 		assertThat(balanced.get(0).options().get("B")).isEqualTo("Đúng B");
 		assertThat(balanced.get(1).correctAnswer()).isEqualTo("B");
 		assertThat(balanced.get(1).options().get("B")).isEqualTo("Đúng B");
+	}
+
+	@Test
+	void preservesLatexInValidatedQuestions() {
+		GeneratedQuestion mathQ = new GeneratedQuestion(
+				"Tính $\\int_0^1 x\\,dx$",
+				Map.of("A", "$\\frac{1}{2}$", "B", "$1$", "C", "$2$", "D", "$0$"),
+				"A",
+				"Vì $\\int_0^1 x\\,dx = \\frac{1}{2}$.",
+				null);
+		var result = validator.validateAndDeduplicate(List.of(mathQ), 5, java.util.Set.of());
+		assertThat(result).hasSize(1);
+		assertThat(result.getFirst().questionText()).isEqualTo("Tính $\\int_0^1 x\\,dx$");
+		assertThat(result.getFirst().options().get("A")).isEqualTo("$\\frac{1}{2}$");
+	}
+
+	@Test
+	void rejectsOrphanVisualReferenceWithoutFigureAndAcceptsWithValidFigure() throws Exception {
+		var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+		GeneratedQuestion orphan = new GeneratedQuestion(
+				"Cho hàm số có đồ thị như hình vẽ. Tìm cực đại?",
+				Map.of("A", "1", "B", "2", "C", "3", "D", "4"),
+				"A",
+				"Nhìn vào điểm cao nhất trên đồ thị.",
+				null);
+		assertThatThrownBy(() -> validator.validateAndDeduplicate(List.of(orphan), 5, java.util.Set.of()))
+				.isInstanceOf(AIResponseValidationException.class);
+
+		var validFigure = mapper.readTree("{\"type\":\"function_graph\",\"expression\":\"x^3-3*x\",\"x_min\":-3,\"x_max\":3,\"y_min\":-4,\"y_max\":4}");
+		GeneratedQuestion withFigure = new GeneratedQuestion(
+				"Cho hàm số có đồ thị như hình vẽ. Tìm cực đại?",
+				Map.of("A", "1", "B", "2", "C", "3", "D", "4"),
+				"B",
+				"Đạt cực đại tại $x=-1$ với $y=2$.",
+				null,
+				validFigure);
+		var result = validator.validateAndDeduplicate(List.of(withFigure), 5, java.util.Set.of());
+		assertThat(result).hasSize(1);
+		assertThat(result.getFirst().figure()).isNotNull();
+	}
+
+	@Test
+	void rejectsExplanationWithScratchpadLeak() {
+		GeneratedQuestion leaked = new GeneratedQuestion(
+				"Tính giá trị biểu thức?",
+				Map.of("A", "1", "B", "2", "C", "3", "D", "4"),
+				"A",
+				"Ra 9/20 sai, tính lại được 1.",
+				null);
+		assertThatThrownBy(() -> validator.validateAndDeduplicate(List.of(leaked), 5, java.util.Set.of()))
+				.isInstanceOf(AIResponseValidationException.class);
+	}
+
+	@Test
+	void sanitizesComplexMathLatexAndVectorsCleanlyForPdfDisplay() {
+		assertThat(AIResponseValidator.sanitizeDisplayText("$M_1(x_1; y_1)$")).isEqualTo("M₁(x₁; y₁)");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$Δ: y = ax + b$")).isEqualTo("Δ: y = ax + b");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$m > 2$")).isEqualTo("m > 2");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$m &gt; 2$")).isEqualTo("m > 2");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$ABCD.A'B'C'D'$")).isEqualTo("ABCD.A'B'C'D'");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\frac{x^2 + 2x - 1}{x - 1}$")).isEqualTo("(x² + 2x - 1)/(x - 1)");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\frac{2\\sqrt{35}}{3}$")).isEqualTo("2√35/3");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\frac{\\sqrt{6}}{9}$")).isEqualTo("√6/9");
+		assertThat(AIResponseValidator.sanitizeDisplayText("$\\overrightarrow{AB}$ và $\\overrightarrow{A'C}$"))
+				.isEqualTo("→AB và →A'C");
+	}
+
+	@Test
+	void rejectsMidSentenceDraftLeakInQuestionText() {
+		GeneratedQuestion leaked = new GeneratedQuestion(
+				"Tính tổng khoảng cách từ điểm M(2; 2) đến các trục tọa độ là bao nhiêu, nhưng xét đường thẳng (d) cắt Ox và Oy tại E, F.",
+				Map.of("A", "3", "B", "5/2", "C", "3/2", "D", "2"),
+				"C",
+				"S = 3/2.",
+				null);
+		assertThatThrownBy(() -> validator.validateAndDeduplicate(List.of(leaked), 5, java.util.Set.of()))
+				.isInstanceOf(AIResponseValidationException.class);
 	}
 
 	private GeneratedQuestion question(String text) {

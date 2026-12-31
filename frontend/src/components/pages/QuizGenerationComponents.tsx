@@ -1,20 +1,27 @@
-import type { ChangeEvent, Dispatch, DragEvent, RefObject, ReactNode, SetStateAction } from "react";
-import { AlertCircle, BookOpen, Check, FileText, LoaderCircle, Sparkles, Upload } from "lucide-react";
+import type { ChangeEvent, ClipboardEvent, Dispatch, DragEvent, RefObject, ReactNode, SetStateAction } from "react";
+import { AlertCircle, BookOpen, Check, FileText, Image as ImageIcon, LoaderCircle, Sparkles, Upload } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/layout/PageLayout";
-import { formatFileSize } from "@/lib/document-helpers";
+import { QuizSourceUploadPanel } from "@/components/pages/QuizSourceUploadPanel";
+import {
+  extractPastedFiles,
+  formatFileSize,
+  isImageFileType,
+  MAX_UPLOAD_BATCH_FILES,
+} from "@/lib/document-helpers";
 import { extractApiError } from "@/lib/api-client";
+import { QuizGenerationStreamError } from "@/lib/quiz-generation-api";
 import {
   parseQuestionCount,
   QuestionCountField,
   SINGLE_BATCH_THRESHOLD,
 } from "@/components/pages/QuestionCountField";
 import type { SubjectDetectionResult } from "@/lib/subject-detect";
-import type { StudyDocument } from "@/types/document";
+import type { DocumentStorageProvider, GoogleDriveStatus, StudyDocument } from "@/types/document";
 import type { Subject } from "@/types/subject";
 import type { QuizDifficulty } from "@/types/quiz-generation";
 
@@ -102,15 +109,21 @@ export function QuizSourceForm({
   subjectLoading,
   documents,
   documentsLoading,
-  documentId,
-  selectedDocument,
-  onSelectDocument,
-  selectedFile,
+  selectedDocumentIds,
+  onToggleDocument,
+  selectedFiles,
+  onRemoveFile,
   fileInputRef,
   draggingFile,
   setDraggingFile,
-  onFileSelected,
-  onFileDrop,
+  onFilesSelected,
+  onFilesDrop,
+  onFilesPasted,
+  storageProvider,
+  onChangeStorageProvider,
+  driveStatus,
+  onConnectDrive,
+  onOpenDrivePicker,
   generating,
   detectingSubject,
   detectedSubject,
@@ -138,15 +151,21 @@ export function QuizSourceForm({
   subjectLoading: boolean;
   documents: StudyDocument[];
   documentsLoading: boolean;
-  documentId: string;
-  selectedDocument: StudyDocument | null;
-  onSelectDocument: (id: string) => void;
-  selectedFile: File | null;
+  selectedDocumentIds: string[];
+  onToggleDocument: (id: string) => void;
+  selectedFiles: File[];
+  onRemoveFile: (index: number) => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
   draggingFile: boolean;
   setDraggingFile: Dispatch<SetStateAction<boolean>>;
-  onFileSelected: (event: ChangeEvent<HTMLInputElement>) => void | Promise<void>;
-  onFileDrop: (event: DragEvent<HTMLButtonElement>) => void;
+  onFilesSelected: (event: ChangeEvent<HTMLInputElement>) => void | Promise<void>;
+  onFilesDrop: (event: DragEvent<HTMLButtonElement>) => void;
+  onFilesPasted: (files: File[]) => void;
+  storageProvider: DocumentStorageProvider;
+  onChangeStorageProvider: (provider: DocumentStorageProvider) => void;
+  driveStatus: GoogleDriveStatus | null;
+  onConnectDrive: () => void;
+  onOpenDrivePicker: () => void;
   generating: boolean;
   detectingSubject: boolean;
   detectedSubject: SubjectDetectionResult | null;
@@ -166,28 +185,37 @@ export function QuizSourceForm({
   setDifficulty: Dispatch<SetStateAction<QuizDifficulty>>;
   onGenerate: () => void;
 }) {
+  function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
+    if (generating || sourceMode !== "upload") return;
+    const pasted = extractPastedFiles(event.clipboardData);
+    if (pasted.length > 0) {
+      event.preventDefault();
+      onFilesPasted(pasted);
+    }
+  }
+
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]">
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,.8fr)]" onPaste={handlePaste}>
       <div className="space-y-5">
         <SectionCard>
           <StepHeading
             step="1"
             title="Chọn nguồn tài liệu"
-            detail="Tải file mới (tự nhận diện môn & lưu vào Tài liệu) hoặc chọn từ môn học đã có."
+            detail="Tải nhiều tệp/ảnh (tự nhận diện môn), chọn nhiều tài liệu đã có hoặc dán văn bản."
           />
           <div className="grid gap-3 sm:grid-cols-3">
             <SourceCard
               active={sourceMode === "upload"}
               icon={<Upload />}
               title="Tải file tạo nhanh"
-              description="Chọn PDF hoặc TXT; không cần chọn môn trước."
+              description="PDF, TXT, ảnh (≤ 20 tệp); hỗ trợ Ctrl+V."
               onClick={() => onSourceModeChange("upload")}
             />
             <SourceCard
               active={sourceMode === "document"}
               icon={<BookOpen />}
               title="Tài liệu đã có"
-              description="Chọn tài liệu đã tải trong môn học."
+              description="Tick chọn 1 hoặc nhiều tài liệu."
               onClick={() => {
                 onSourceModeChange("document");
                 if (!subjectId && subjects[0]) setSubjectId(subjects[0].id);
@@ -206,103 +234,30 @@ export function QuizSourceForm({
           </div>
 
           {sourceMode === "upload" ? (
-            <div className="mt-5 space-y-4">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.txt,application/pdf,text/plain"
-                aria-label="Chọn tệp PDF hoặc TXT"
-                className="sr-only"
-                onChange={(event) => {
-                  void onFileSelected(event);
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  if (!generating) setDraggingFile(true);
-                }}
-                onDragLeave={() => setDraggingFile(false)}
-                onDrop={onFileDrop}
-                disabled={generating}
-                className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-8 text-center transition ${
-                  draggingFile
-                    ? "border-primary bg-accent/50"
-                    : "border-border bg-muted/30 hover:border-primary/50 hover:bg-accent/30"
-                }`}
-              >
-                <Upload className="size-7 text-primary" />
-                {selectedFile ? (
-                  <>
-                    <span className="text-sm font-semibold text-ink">{selectedFile.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {formatFileSize(selectedFile.size)} · Nhấn hoặc kéo thả tệp khác để đổi
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-sm font-semibold text-ink">
-                      {draggingFile
-                        ? "Thả tệp vào đây…"
-                        : "Kéo thả file PDF hoặc TXT vào đây hoặc nhấn để chọn"}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      AI sẽ tự nhận diện môn học, lưu file vào Tài liệu và sinh bộ đề (tối đa 10 MB).
-                    </span>
-                  </>
-                )}
-              </button>
-              {detectingSubject && (
-                <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <LoaderCircle className="size-3.5 animate-spin text-primary" />
-                  AI đang đọc tài liệu để nhận diện môn học & lĩnh vực…
-                </p>
-              )}
-              {detectedSubject && !detectingSubject && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-accent/40 p-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink">
-                      <Sparkles className="mr-1 inline size-3.5 text-primary" />
-                      Nhận diện: {detectedSubject.suggested_subject_name} · Lĩnh vực: {detectedSubject.field}
-                    </p>
-                    <p className="mt-0.5 text-muted-foreground">{detectedSubject.reason}</p>
-                  </div>
-                  {!detectedSubject.matched_subject_id && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={creatingSuggestedSubject}
-                      onClick={onCreateSuggestedSubject}
-                    >
-                      {creatingSuggestedSubject ? "Đang tạo…" : "Tạo & chọn môn này"}
-                    </Button>
-                  )}
-                </div>
-              )}
-              <label className="block space-y-2 text-sm font-medium text-ink">
-                Môn học lưu tài liệu <span className="text-xs font-normal text-muted-foreground">(tùy chọn — để trống AI tự tạo)</span>
-                <select
-                  className={selectClass}
-                  value={subjectId}
-                  onChange={(event) => setSubjectId(event.target.value)}
-                  disabled={subjectLoading}
-                >
-                  <option value="">
-                    {detectedSubject && !detectedSubject.matched_subject_id
-                      ? `Tự động tạo môn: ${detectedSubject.suggested_subject_name}`
-                      : "Tự động nhận diện & lưu môn bằng AI"}
-                  </option>
-                  {subjects.map((subject) => (
-                    <option key={subject.id} value={subject.id}>
-                      {subject.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <QuizSourceUploadPanel
+              subjects={subjects}
+              subjectId={subjectId}
+              setSubjectId={setSubjectId}
+              subjectLoading={subjectLoading}
+              selectClass={selectClass}
+              selectedFiles={selectedFiles}
+              onRemoveFile={onRemoveFile}
+              fileInputRef={fileInputRef}
+              draggingFile={draggingFile}
+              setDraggingFile={setDraggingFile}
+              onFilesSelected={onFilesSelected}
+              onFilesDrop={onFilesDrop}
+              storageProvider={storageProvider}
+              onChangeStorageProvider={onChangeStorageProvider}
+              driveStatus={driveStatus}
+              onConnectDrive={onConnectDrive}
+              onOpenDrivePicker={onOpenDrivePicker}
+              generating={generating}
+              detectingSubject={detectingSubject}
+              detectedSubject={detectedSubject}
+              creatingSuggestedSubject={creatingSuggestedSubject}
+              onCreateSuggestedSubject={onCreateSuggestedSubject}
+            />
           ) : (
             <div className="mt-5 space-y-4">
               <label className="block space-y-2 text-sm font-medium text-ink">
@@ -347,39 +302,65 @@ export function QuizSourceForm({
                   </div>
                 </div>
               ) : (
-                <div>
-                  <label htmlFor="source-document" className="mb-2 block text-sm font-medium text-ink">
-                    Tài liệu nguồn
-                  </label>
-                  <select
-                    id="source-document"
-                    className={selectClass}
-                    value={documentId}
-                    onChange={(event) => onSelectDocument(event.target.value)}
-                    disabled={!subjectId || documentsLoading}
-                  >
-                    <option value="">
-                      {documentsLoading ? "Đang tải tài liệu…" : "Chọn tài liệu đã tải"}
-                    </option>
-                    {documents.map((document) => (
-                      <option key={document.id} value={document.id}>
-                        {document.title} ({document.file_type})
-                      </option>
-                    ))}
-                  </select>
-                  {!documentsLoading && documents.length === 0 && (
-                    <p className="mt-2 text-sm text-muted-foreground">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-ink">
+                      Tài liệu nguồn (chọn tối đa {MAX_UPLOAD_BATCH_FILES})
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Đã chọn {selectedDocumentIds.length}
+                    </span>
+                  </div>
+                  {documentsLoading ? (
+                    <p className="py-4 text-sm text-muted-foreground">Đang tải tài liệu…</p>
+                  ) : documents.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
                       Môn học này chưa có tài liệu. Bạn có thể chuyển sang tab “Tải file tạo nhanh” hoặc tải ở{" "}
                       <Link className="font-medium text-primary underline" to="/documents">
                         trang Tài liệu
                       </Link>
                       .
                     </p>
-                  )}
-                  {selectedDocument && (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Nội dung trích xuất: {selectedDocument.file_name}
-                    </p>
+                  ) : (
+                    <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                      {documents.map((doc) => {
+                        const checked = selectedDocumentIds.includes(doc.id);
+                        const isImg = isImageFileType(doc.file_type);
+                        return (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            aria-pressed={checked}
+                            onClick={() => onToggleDocument(doc.id)}
+                            className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left text-xs transition ${
+                              checked
+                                ? "border-primary bg-accent/40"
+                                : "border-border bg-card hover:border-primary/40"
+                            }`}
+                          >
+                            <span
+                              className={`grid size-4 shrink-0 place-items-center rounded border ${
+                                checked
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-input bg-background"
+                              }`}
+                            >
+                              {checked && <Check className="size-3" />}
+                            </span>
+                            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-primary">
+                              {isImg ? <ImageIcon className="size-4" /> : <FileText className="size-4" />}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-medium text-ink">{doc.title}</p>
+                              <p className="truncate text-muted-foreground">
+                                {doc.file_type} · {formatFileSize(doc.file_size)}
+                                {doc.storage_provider === "GOOGLE_DRIVE" ? " · Google Drive" : ""}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
@@ -515,13 +496,13 @@ export function QuizSourceForm({
           </p>
           <div className="mt-5 space-y-3 border-t border-primary/10 pt-4 text-sm text-ink">
             <p className="flex items-center gap-2">
-              <Check className="size-4 text-success" /> Tự nhận diện & tạo môn học từ file
+              <Check className="size-4 text-success" /> Đọc trực tiếp PDF, TXT và ảnh chụp
             </p>
             <p className="flex items-center gap-2">
-              <Check className="size-4 text-success" /> Tự lưu file vào thư viện Tài liệu
+              <Check className="size-4 text-success" /> Tổng hợp từ tối đa {MAX_UPLOAD_BATCH_FILES} tệp/lần
             </p>
             <p className="flex items-center gap-2">
-              <Check className="size-4 text-success" /> Mỗi câu có 4 lựa chọn A/B/C/D
+              <Check className="size-4 text-success" /> Hỗ trợ Google Drive & dán ảnh Ctrl+V
             </p>
           </div>
         </SectionCard>
@@ -541,6 +522,26 @@ export function ErrorAlert({ message }: { message: string }) {
 }
 
 export function formatGenerationError(cause: unknown): string {
+  if (cause instanceof QuizGenerationStreamError) {
+    if (cause.code === "INVALID_SOURCE_LENGTH") {
+      return "Văn bản nguồn phải có từ 150 đến 60.000 ký tự. Hãy kiểm tra nội dung rồi thử lại.";
+    }
+    if (cause.status === 429) {
+      const retryMessage = cause.retryAt
+        ? " Bạn có thể thử lại lúc " +
+          new Date(cause.retryAt).toLocaleTimeString("vi-VN") +
+          "."
+        : " Vui lòng chờ ít nhất 30 giây trước lần tạo tiếp theo.";
+      return "Bạn đã đạt giới hạn tạo đề." + retryMessage;
+    }
+    if (cause.status === 504) {
+      return "Gemini phản hồi quá thời gian chờ. Hãy thử lại sau.";
+    }
+    if (cause.code === "AI_INVALID_RESPONSE") {
+      return "AI chưa tạo đủ cấu trúc câu hỏi hợp lệ. Hãy thử lại với nội dung nguồn rõ hơn.";
+    }
+    return cause.message;
+  }
   const error = extractApiError(cause);
   if (error.code === "INVALID_SOURCE_LENGTH") {
     return "Văn bản nguồn phải có từ 150 đến 60.000 ký tự. Hãy kiểm tra nội dung rồi thử lại.";

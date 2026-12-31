@@ -52,4 +52,64 @@ class AIResponseParserTest {
 		assertThat(result.questions().getFirst().questionText()).contains("\nI. Ý một.\nII. Ý hai.\t(ghi chú)");
 		assertThat(result.questions().getFirst().explanation()).isEqualTo("Vì I và II\nđều đúng.");
 	}
+
+	@Test
+	void parsesMathLatexEscapesInsideJsonStrings() {
+		String raw = "{\"questions\":[{\"question_text\":\"Tính $\\int_0^1 \\sin x\\,dx$ với $\\forall x \\in \\mathbb{R}$ và $y = \\left(\\sqrt{2} + \\cos x + \\tan x\\right)$, $x \\in \\{1,2\\}$\\nDòng 2 é=\\u00e9\","
+				+ "\"options\":{\"A\":\"$\\sqrt{2}$\",\"B\":\"$\\frac{1}{2}$\",\"C\":\"$\\pi$\",\"D\":\"0\"},"
+				+ "\"explanation\":\"Dùng công thức $\\text{d}(\\cos x) = -\\sin x\\,dx$\",\"correct_answer\":\"A\"}]}";
+		AIResponseParser.ParseResult result = parser.parseWithStatus(raw);
+
+		assertThat(result.recovered()).isFalse();
+		assertThat(result.questions()).hasSize(1);
+		assertThat(result.questions().getFirst().questionText())
+				.contains("\\sqrt{2}", "\\sin x", "\\cos x", "\\tan x", "\\mathbb{R}", "\\{1,2\\}", "\nDòng 2 é=é");
+		assertThat(result.questions().getFirst().options().get("A")).isEqualTo("$\\sqrt{2}$");
+		assertThat(result.questions().getFirst().explanation()).contains("\\text{d}(\\cos x)");
+	}
+
+	@Test
+	void parsesTopLevelJsonArrayOfQuestions() {
+		String raw = "[{\"question_text\":\"Q1\",\"options\":{\"A\":\"a\",\"B\":\"b\",\"C\":\"c\",\"D\":\"d\"},\"explanation\":\"e1\",\"correct_answer\":\"A\"}]";
+		var parsed = parser.parse(raw);
+
+		assertThat(parsed).hasSize(1);
+		assertThat(parsed.getFirst().questionText()).isEqualTo("Q1");
+	}
+
+	@Test
+	void parsesSolveFirstSchemaAndBuildsOptionsWithFigure() {
+		String raw = """
+				{
+				  "questions": [
+				    {
+				      "question_text": "Cho hàm số có đồ thị như hình vẽ. Số điểm cực trị là?",
+				      "figure": {
+				        "type": "function_graph",
+				        "expression": "x^3 - 3*x",
+				        "x_min": -3,
+				        "x_max": 3,
+				        "y_min": -4,
+				        "y_max": 4
+				      },
+				      "working_solution": "y' = 3x^2 - 3 = 0 <=> x = +-1 nên có 2 điểm cực trị.",
+				      "correct_option_text": "$2$",
+				      "distractors": ["$0$", "$1$", "$3$"],
+				      "explanation": "Đạo hàm đổi dấu tại $x = -1$ và $x = 1$ nên hàm số có 2 điểm cực trị.",
+				      "source_reference": "Chương I"
+				    }
+				  ]
+				}
+				""";
+		var parsed = parser.parse(raw);
+
+		assertThat(parsed).hasSize(1);
+		var q = parsed.getFirst();
+		assertThat(q.options()).containsKeys("A", "B", "C", "D");
+		assertThat(q.options().get(q.correctAnswer())).isEqualTo("$2$");
+		assertThat(q.options().values()).containsExactlyInAnyOrder("$0$", "$1$", "$2$", "$3$");
+		assertThat(q.figure()).isNotNull();
+		assertThat(q.figure().path("type").asText()).isEqualTo("function_graph");
+		assertThat(q.figure().path("expression").asText()).isEqualTo("x^3 - 3*x");
+	}
 }

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { plainTextToRichHtml, richHtmlToPlainText } from "@/lib/pdf-rich-text";
+import type { QuestionFigure } from "@/types/figure";
 import type {
   PdfAccentTheme,
   PdfExportMode,
@@ -32,6 +33,7 @@ export interface DraftQuestion {
   correctAnswer: "A" | "B" | "C" | "D";
   explanation: string;
   sourceReference: string;
+  figure?: QuestionFigure | null;
 }
 
 export const OPTION_KEYS = ["A", "B", "C", "D"] as const;

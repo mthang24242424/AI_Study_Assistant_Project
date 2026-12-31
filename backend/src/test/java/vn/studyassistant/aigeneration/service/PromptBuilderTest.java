@@ -38,10 +38,10 @@ class PromptBuilderTest {
 	}
 
 	@Test
-	void instructsModelToUsePlainUnicodeInsteadOfLatex() {
+	void instructsModelToUseLatexForMathAndUnicodeForSimpleText() {
 		PromptBuilder.Prompt prompt = builder.build("Nội dung", 10, "MEDIUM");
 
-		assertThat(prompt.systemInstruction()).contains("TUYỆT ĐỐI KHÔNG dùng cú pháp LaTeX", "O₂", "β-1,4-glycosidic", "Gram⁺");
+		assertThat(prompt.systemInstruction()).contains("LaTeX chuẩn", "O₂", "\\frac{a\\sqrt{6}}{4}", "function_graph", "variation_table", "geometry");
 	}
 
 	@Test
@@ -52,14 +52,17 @@ class PromptBuilderTest {
 	}
 
 	@Test
-	void placesExplanationBeforeCorrectAnswerInSchemaAndBalancesOptions() {
+	void configuresSolveFirstSchemaOrderAndDistractorAssembly() {
 		PromptBuilder.Prompt prompt = builder.build("Nội dung", 20, "HARD");
 		String system = prompt.systemInstruction();
 
-		int explanationIndex = system.indexOf("\"explanation\":\"...\"");
-		int correctIndex = system.indexOf("\"correct_answer\":\"A|B|C|D\"");
-		assertThat(explanationIndex).isGreaterThan(0);
-		assertThat(correctIndex).isGreaterThan(explanationIndex);
-		assertThat(system).contains("Phân bổ đều đáp án đúng", "Không chèn ký tự xuống dòng thật");
+		int workingIndex = system.indexOf("`working_solution`");
+		int correctIndex = system.indexOf("`correct_option_text`");
+		int distractorsIndex = system.indexOf("`distractors`");
+		assertThat(workingIndex).isGreaterThan(0);
+		assertThat(correctIndex).isGreaterThan(workingIndex);
+		assertThat(distractorsIndex).isGreaterThan(correctIndex);
+		assertThat(prompt.responseSchema()).isNotNull();
+		assertThat(system).contains("SOLVE-FIRST", "Không chèn ký tự xuống dòng thật");
 	}
 }

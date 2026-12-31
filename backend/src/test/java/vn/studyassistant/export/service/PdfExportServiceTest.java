@@ -788,4 +788,122 @@ class PdfExportServiceTest {
 			assertFalse(text.contains("PHIẾU"));
 		}
 	}
+
+	@Test
+	void rendersMathGlyphsViaFallbackFontsAndVectorFiguresWithoutRawLatexOrQuestionMarks() throws Exception {
+		ObjectMapper mapper = new ObjectMapper();
+		var graphFigure = mapper.readTree("""
+				{"type":"function_graph","caption":"Đồ thị hàm số y = x^3 - 3x","expression":"x^3 - 3*x","x_min":-3,"x_max":3,"y_min":-4,"y_max":4,"graph_points":[{"x":-1,"y":2,"label":"CĐ"}]}
+				""");
+		var tableFigure = mapper.readTree("""
+				{"type":"variation_table","caption":"Bảng biến thiên hàm bậc ba","x_values":["-\\\\infty","-1","1","+\\\\infty"],"y_prime_marks":["0","0"],"y_prime_signs":["+","-","+"],"y_values":["-\\\\infty","2","-2","+\\\\infty"],"y_arrows":["up","down","up"]}
+				""");
+		var geomFigure = mapper.readTree("""
+				{"type":"geometry","caption":"Hình chóp S.ABC","vertices":[{"id":"S","x":120,"y":25,"label":"S"},{"id":"A","x":50,"y":150,"label":"A"},{"id":"B","x":140,"y":185,"label":"B"},{"id":"C","x":240,"y":145,"label":"C"}],"segments":[{"from":"S","to":"A"},{"from":"S","to":"B"},{"from":"S","to":"C"},{"from":"A","to":"B"},{"from":"B","to":"C"},{"from":"A","to":"C","dashed":true}],"right_angles":[{"vertex":"A","p1":"S","p2":"B"}]}
+				""");
+
+		PdfExportService service = createService(
+				"Đề Toán THPT",
+				"Toán học",
+				"MEDIUM",
+				List.of(new MockQuestion(
+						"Placeholder", "{\"A\":\"1\",\"B\":\"2\",\"C\":\"3\",\"D\":\"4\"}", "A", "OK", null)));
+
+		PdfExportRequest request = new PdfExportRequest(
+				"answer", "Đề Toán kiểm thử", null, "Toán học", 30, false,
+				"AUTO", "MEDIUM", "INDIGO", true, false, false, true,
+				null, null, null, "Câu", null, null,
+				List.of(
+						new PdfExportRequest.QuestionOverride(
+								"Tính $I = \\int_0^1 x\\,dx$ với $m \\ge 2$ và $A \\cup B, A \\cap B$, cho $\\overrightarrow{AB}$ và đồ thị sau:",
+								Map.of("A", "$\\frac{2\\sqrt{35}}{3}$", "B", "$\\frac{\\sqrt{6}}{9}$", "C", "$m \\ge 2$", "D", "$1$"),
+								"A",
+								"Rút gọn căn thức được $\\frac{2\\sqrt{35}}{3}$.",
+								null,
+								"LEFT",
+								graphFigure),
+						new PdfExportRequest.QuestionOverride(
+								"Cho bảng biến thiên dưới đây:",
+								Map.of("A", "2", "B", "-2", "C", "1", "D", "-1"),
+								"A",
+								"Giá trị cực đại là 2.",
+								null,
+								"LEFT",
+								tableFigure),
+						new PdfExportRequest.QuestionOverride(
+								"Cho hình chóp S.ABC như hình vẽ:",
+								Map.of("A", "a", "B", "2a", "C", "3a", "D", "4a"),
+								"A",
+								"Quan sát hình chóp.",
+								null,
+								"LEFT",
+								geomFigure)),
+				true, 10.5f, 1.4f, "LEFT", "NORMAL", "CARD", true, true,
+				"LEFT", "LEFT", "LEFT", "LEFT", "LEFT", "LEFT", null);
+
+		byte[] pdf = service.export(UUID.randomUUID(), UUID.randomUUID(), request);
+		try (var document = Loader.loadPDF(pdf)) {
+			String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+			assertTrue(text.contains("√"), () -> "Missing √ in: " + text);
+			assertTrue(text.contains("∫"), () -> "Missing ∫ in: " + text);
+			assertTrue(text.contains("≥"), () -> "Missing ≥ in: " + text);
+			assertTrue(text.contains("∪"), () -> "Missing ∪ in: " + text);
+			assertTrue(text.contains("∩"), () -> "Missing ∩ in: " + text);
+			assertTrue(text.contains("2√35/3"), () -> "Missing 2√35/3 in: " + text);
+			assertTrue(text.contains("m ≥ 2"), () -> "Missing m ≥ 2 in: " + text);
+			assertTrue(text.contains("→AB"), () -> "Missing →AB in: " + text);
+			assertTrue(text.contains("Đồ thị hàm số y = x³ - 3x"), () -> text);
+			assertTrue(text.contains("Bảng biến thiên hàm bậc ba"), () -> text);
+			assertTrue(text.contains("Hình chóp S.ABC"), () -> text);
+			assertFalse(text.contains("?"), () -> "Unexpected '?' fallback in: " + text);
+			assertFalse(text.contains("\\frac"), () -> "Raw \\frac leaked in: " + text);
+			assertFalse(text.contains("\\overrightarrow"), () -> "Raw \\overrightarrow leaked in: " + text);
+			assertFalse(text.contains("$"), () -> "Raw '$' leaked in: " + text);
+		}
+	}
+
+	@Test
+	void rendersFunctionGraphAxisTicksAndNormalizesVariationTableCommaSignWithDoubleBar() throws Exception {
+		ObjectMapper mapper = new ObjectMapper();
+		var graphFigure = mapper.readTree("""
+				{"type":"function_graph","caption":"Đồ thị có chia vạch","expression":"x^3 - 3*x","x_min":-3,"x_max":3,"y_min":-3,"y_max":3}
+				""");
+		var tableFigure = mapper.readTree("""
+				{"type":"variation_table","caption":"BBT có tiệm cận đứng","x_values":["-\\\\infty","-1","+\\\\infty"],"y_prime_marks":["||"],"y_prime_signs":[",",","],"y_values":["1","-\\\\infty|+\\\\infty","1"],"y_arrows":["down","down"]}
+				""");
+
+		PdfExportService service = createService(
+				"Đề Toán",
+				"Toán học",
+				"MEDIUM",
+				List.of(new MockQuestion(
+						"Placeholder", "{\"A\":\"1\",\"B\":\"2\",\"C\":\"3\",\"D\":\"4\"}", "A", "OK", null)));
+
+		PdfExportRequest request = new PdfExportRequest(
+				"blank", "Đề kiểm tra", null, "Toán học", 15, false,
+				"AUTO", "MEDIUM", "INDIGO", false, false, false, true,
+				null, null, null, "Câu", null, null,
+				List.of(
+						new PdfExportRequest.QuestionOverride(
+								"Quan sát đồ thị:",
+								Map.of("A", "1", "B", "2", "C", "3", "D", "4"),
+								"A", null, null, "LEFT", graphFigure),
+						new PdfExportRequest.QuestionOverride(
+								"Quan sát bảng biến thiên:",
+								Map.of("A", "1", "B", "2", "C", "3", "D", "4"),
+								"A", null, null, "LEFT", tableFigure)),
+				true, 10.5f, 1.4f, "LEFT", "NORMAL", "CARD", true, true,
+				"LEFT", "LEFT", "LEFT", "LEFT", "LEFT", "LEFT", null);
+
+		byte[] pdf = service.export(UUID.randomUUID(), UUID.randomUUID(), request);
+		try (var document = Loader.loadPDF(pdf)) {
+			String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+			assertTrue(text.contains("-2") && text.contains("-1") && text.contains("1") && text.contains("2"),
+					() -> "Missing axis tick labels in: " + text);
+			assertTrue(text.contains("-∞") && text.contains("+∞"),
+					() -> "Missing split double-bar values in: " + text);
+			assertFalse(text.contains(" , "), () -> "Comma typo sign leaked into PDF: " + text);
+			assertTrue(text.contains("-"), () -> "Normalized minus sign missing in: " + text);
+		}
+	}
 }

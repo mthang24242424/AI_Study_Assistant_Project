@@ -10,9 +10,11 @@ const api = vi.hoisted(() => ({
   createSubject: vi.fn(),
   fetchSubjectDocuments: vi.fn(),
   uploadSubjectDocument: vi.fn(),
+  importGoogleDriveDocuments: vi.fn(),
   fetchDocumentContent: vi.fn(),
   deleteDocument: vi.fn(),
   detectSubjectFromFile: vi.fn(),
+  fetchGoogleDriveStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/subject-api", () => ({
@@ -25,9 +27,19 @@ vi.mock("@/lib/subject-detect", () => ({
   detectSubjectFromFile: api.detectSubjectFromFile,
 }));
 
+vi.mock("@/lib/google-drive-api", () => ({
+  fetchGoogleDriveStatus: api.fetchGoogleDriveStatus,
+  fetchGoogleDriveAuthUrl: vi.fn().mockResolvedValue("https://accounts.google.com/o/oauth2/v2/auth"),
+  disconnectGoogleDrive: vi.fn().mockResolvedValue(undefined),
+  fetchGoogleDrivePickerToken: vi.fn().mockResolvedValue({ access_token: "token", expires_at: "2026-12-30T00:00:00Z" }),
+  fetchGoogleDriveFiles: vi.fn().mockResolvedValue([]),
+  openGoogleDrivePicker: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock("@/lib/document-api", () => ({
   fetchSubjectDocuments: api.fetchSubjectDocuments,
   uploadSubjectDocument: api.uploadSubjectDocument,
+  importGoogleDriveDocuments: api.importGoogleDriveDocuments,
   fetchDocumentContent: api.fetchDocumentContent,
   getDocumentFileUrl: (id: string, download = false) =>
     `/api/documents/${id}/file${download ? "?download=true" : ""}`,
@@ -119,6 +131,7 @@ const doc = {
   file_name: "chuan-hoa.pdf",
   file_type: "PDF" as const,
   file_size: 4096,
+  storage_provider: "LOCAL" as const,
   created_at: "2026-12-02T00:00:00Z",
   updated_at: "2026-12-02T00:00:00Z",
 };
@@ -130,6 +143,16 @@ describe("DocumentsPage", () => {
     api.uploadSubjectDocument.mockResolvedValue(doc);
     api.fetchDocumentContent.mockResolvedValue("Nội dung chuẩn 1NF, 2NF, 3NF");
     api.deleteDocument.mockResolvedValue(undefined);
+    api.fetchGoogleDriveStatus.mockResolvedValue({
+      configured: false,
+      connected: false,
+      google_email: null,
+      picker_enabled: false,
+      client_id: null,
+      api_key: null,
+      app_id: null,
+      folder_id: null,
+    });
     api.detectSubjectFromFile.mockResolvedValue({
       detection: {
         matched_subject_id: "subject-1",
@@ -156,7 +179,9 @@ describe("DocumentsPage", () => {
       "/subjects/$id",
     );
     const aiLinks = screen.getAllByRole("link", { name: /Tạo đề AI$/i });
-    expect(aiLinks.some((link) => link.getAttribute("href") === "/quiz-generator?subjectId=subject-1&documentId=doc-1")).toBe(true);
+    expect(
+      aiLinks.some((link) => link.getAttribute("href") === "/quiz-generator?subjectId=subject-1&documentId=doc-1"),
+    ).toBe(true);
   });
 
   it("filters documents by search query", async () => {
@@ -177,14 +202,20 @@ describe("DocumentsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Tải tài liệu" }));
     const file = new File(["%PDF-1.7"], "chuan-hoa.pdf", { type: "application/pdf" });
-    Object.defineProperty(file, "size", { value: 10 * 1024 * 1024 });
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+    Object.defineProperty(file, "size", { value: 50 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), {
       target: { files: [file] },
     });
     await screen.findByText(/Nhận diện: Cơ sở dữ liệu/);
     fireEvent.click(screen.getByRole("button", { name: "Tải lên" }));
 
-    await waitFor(() => expect(api.uploadSubjectDocument).toHaveBeenCalledWith("subject-1", file));
+    await waitFor(() =>
+      expect(api.uploadSubjectDocument).toHaveBeenCalledWith(
+        "subject-1",
+        file,
+        expect.objectContaining({ storage: "LOCAL" }),
+      ),
+    );
     expect(await screen.findByText(/Đã tải lên “Chuẩn hóa CSDL”/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Tạo đề AI từ tài liệu này/ })).toHaveAttribute(
       "href",
@@ -192,7 +223,7 @@ describe("DocumentsPage", () => {
     );
   });
 
-  it("rejects non-PDF/TXT files and files exceeding 10 MB in the upload dialog", async () => {
+  it("rejects unsupported files and files exceeding 50 MB in the upload dialog", async () => {
     render(<DocumentsPage />);
     await screen.findByText("chuan-hoa.pdf");
 
@@ -200,21 +231,21 @@ describe("DocumentsPage", () => {
     const docxFile = new File(["docx"], "bai-giang.docx", {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), {
       target: { files: [docxFile] },
     });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Chỉ chấp nhận tệp PDF hoặc TXT hợp lệ.",
+      "Chỉ chấp nhận tệp PDF, TXT hoặc ảnh PNG/JPG/WEBP hợp lệ.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Tải lên" }));
     expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
 
     const oversizedFile = new File(["%PDF-1.7"], "qua-lon.pdf", { type: "application/pdf" });
-    Object.defineProperty(oversizedFile, "size", { value: 11 * 1024 * 1024 });
-    fireEvent.change(screen.getByLabelText("Chọn tệp PDF hoặc TXT"), {
+    Object.defineProperty(oversizedFile, "size", { value: 51 * 1024 * 1024 });
+    fireEvent.change(screen.getByLabelText("Chọn tệp PDF, TXT hoặc ảnh"), {
       target: { files: [oversizedFile] },
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(/vượt quá giới hạn 10 MB/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/vượt quá giới hạn 50 MB/);
     fireEvent.click(screen.getByRole("button", { name: "Tải lên" }));
     expect(api.uploadSubjectDocument).not.toHaveBeenCalled();
   });

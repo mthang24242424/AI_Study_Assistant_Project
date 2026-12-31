@@ -50,6 +50,8 @@ public class SecurityConfig {
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 						.requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/csrf").permitAll()
+						.requestMatchers("/api/integrations/google-drive/callback").permitAll()
+						.requestMatchers("/api/integrations/google-drive/callback").permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(exceptionHandling -> exceptionHandling
 						.authenticationEntryPoint((request, response, exception) ->
