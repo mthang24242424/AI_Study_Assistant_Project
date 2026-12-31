@@ -2,9 +2,9 @@ package vn.studyassistant.export.service;
 
 import java.awt.Color;
 import java.io.IOException;
-
+import java.util.ArrayList;
 import java.util.HashMap;
-
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -23,6 +23,13 @@ final class PdfFigureRenderer {
 	private static final Color GRID = new Color(241, 245, 249);
 	private static final Color AXIS = new Color(51, 65, 85);
 	private static final Color CURVE = new Color(37, 99, 235);
+	private static final Color[] EXTRA_CURVE_COLORS = new Color[] {
+			new Color(5, 150, 105),
+			new Color(217, 119, 6),
+			new Color(220, 38, 38),
+			new Color(124, 58, 237)
+	};
+	private static final Color SHADE_FILL = new Color(224, 231, 255);
 	private static final Color ASYMPTOTE = new Color(220, 38, 38);
 	private static final Color POINT = new Color(15, 23, 42);
 	private static final Color LABEL = new Color(30, 41, 59);
@@ -34,6 +41,10 @@ final class PdfFigureRenderer {
 	private static final float[] NO_DASH = new float[0];
 	private static final float CAPTION_SIZE = 8.2f;
 	private static final float CAPTION_HEIGHT = 16f;
+	private static final float LEGEND_HEIGHT = 12f;
+
+	private record ExtraCurve(String expression, String label, boolean dashed) {
+	}
 
 	interface RichTextHelper {
 		float width(String text, float size) throws IOException;
@@ -77,7 +88,7 @@ final class PdfFigureRenderer {
 		}
 		String type = figure.path("type").asText("").trim();
 		float base = switch (type) {
-			case "function_graph" -> 144f;
+			case "function_graph" -> hasExtraLabels(figure) ? 144f + LEGEND_HEIGHT : 144f;
 			case "variation_table" -> 86f;
 			case "geometry" -> 138f;
 			default -> 0f;
@@ -176,6 +187,21 @@ final class PdfFigureRenderer {
 			line(stream, plotLeft, py, plotRight, py);
 		}
 
+		// Optional shaded region between main curve and first extra curve (or Ox)
+		List<ExtraCurve> extraCurves = parseExtraCurves(fig);
+		String expr = fig.path("expression").asText("").trim();
+		JsonNode shadeNode = fig.get("shade_x_range");
+		if (shadeNode != null && shadeNode.isArray() && shadeNode.size() == 2
+				&& shadeNode.get(0).isNumber() && shadeNode.get(1).isNumber()) {
+			double sa = Math.max(xMin, shadeNode.get(0).asDouble());
+			double sb = Math.min(xMax, shadeNode.get(1).asDouble());
+			if (sa < sb) {
+				String lowerExpr = extraCurves.isEmpty() ? null : extraCurves.getFirst().expression();
+				drawShadedRegion(stream, expr, lowerExpr, sa, sb, xMin, xMax, yMin, yMax,
+						plotLeft, plotBottom, plotW, plotH);
+			}
+		}
+
 		// Axes
 		stream.setStrokingColor(AXIS);
 		stream.setLineWidth(0.75f);
@@ -262,15 +288,177 @@ final class PdfFigureRenderer {
 		}
 		stream.setLineDashPattern(NO_DASH, 0f);
 
-		// Clip curve inside plot area
-		String expr = fig.path("expression").asText("").trim();
+		// Clip curves inside plot area
 		int samples = 220;
 		double ySpan = yMax - yMin;
 		stream.saveGraphicsState();
 		stream.addRect(plotLeft, plotBottom, plotW, plotH);
 		stream.clip();
-		stream.setStrokingColor(CURVE);
-		stream.setLineWidth(1.3f);
+		drawGraphCurve(stream, expr, xMin, xMax, yMin, yMax, ySpan, samples,
+				plotLeft, plotBottom, plotW, plotH, CURVE, 1.3f, false);
+		for (int cIdx = 0; cIdx < extraCurves.size(); cIdx++) {
+			ExtraCurve extra = extraCurves.get(cIdx);
+			Color color = EXTRA_CURVE_COLORS[cIdx % EXTRA_CURVE_COLORS.length];
+			drawGraphCurve(stream, extra.expression(), xMin, xMax, yMin, yMax, ySpan, samples,
+					plotLeft, plotBottom, plotW, plotH, color, 1.15f, extra.dashed());
+		}
+		stream.restoreGraphicsState();
+
+		// Plot points
+		JsonNode points = fig.get("graph_points");
+		if (points != null && points.isArray()) {
+			for (JsonNode pt : points) {
+				if (pt.has("x") && pt.has("y") && pt.get("x").isNumber() && pt.get("y").isNumber()) {
+					double pxv = pt.get("x").asDouble();
+					double pyv = pt.get("y").asDouble();
+					if (pxv < xMin || pxv > xMax || pyv < yMin || pyv > yMax) {
+						continue;
+					}
+					float px = mapX(pxv, xMin, xMax, plotLeft, plotW);
+					float py = mapY(pyv, yMin, yMax, plotBottom, plotH);
+					fillCircle(stream, px, py, 2.1f, POINT);
+					String label = safeText(pt.get("label"));
+					if (!label.isBlank()) {
+						text.draw(AIResponseValidator.sanitizeDisplayText(label), px + 3.5f, py + 2.5f, 6.8f, LABEL,
+								false, false);
+					}
+				}
+			}
+		}
+
+		float bottomY = boxBottom - 4f;
+		if (hasExtraLabels(extraCurves)) {
+			float legendY = boxBottom - 10f;
+			float gap = 12f;
+			float swatchW = 10f;
+			float textSize = 6.8f;
+			float totalW = 0f;
+			int count = 0;
+			List<String> cleanLabels = new ArrayList<>();
+			List<Float> labelWidths = new ArrayList<>();
+			for (ExtraCurve ec : extraCurves) {
+				if (ec.label().isBlank()) {
+					cleanLabels.add("");
+					labelWidths.add(0f);
+					continue;
+				}
+				String clean = AIResponseValidator.sanitizeDisplayText(ec.label());
+				float lw = text.width(clean, textSize);
+				cleanLabels.add(clean);
+				labelWidths.add(lw);
+				totalW += swatchW + 3f + lw;
+				count++;
+			}
+			if (count > 1) {
+				totalW += gap * (count - 1);
+			}
+			float cursorX = x + Math.max(0f, (maxWidth - totalW) / 2f);
+			for (int cIdx = 0; cIdx < extraCurves.size(); cIdx++) {
+				String clean = cleanLabels.get(cIdx);
+				if (clean.isEmpty()) {
+					continue;
+				}
+				ExtraCurve ec = extraCurves.get(cIdx);
+				Color color = EXTRA_CURVE_COLORS[cIdx % EXTRA_CURVE_COLORS.length];
+				stream.setStrokingColor(color);
+				stream.setLineWidth(1.2f);
+				stream.setLineDashPattern(ec.dashed() ? DASH_PATTERN : NO_DASH, 0f);
+				line(stream, cursorX, legendY + 2.2f, cursorX + swatchW, legendY + 2.2f);
+				stream.setLineDashPattern(NO_DASH, 0f);
+				text.draw(clean, cursorX + swatchW + 3f, legendY, textSize, LABEL, false, false);
+				cursorX += swatchW + 3f + labelWidths.get(cIdx) + gap;
+			}
+			bottomY = boxBottom - 4f - LEGEND_HEIGHT;
+		}
+
+		return bottomY;
+	}
+
+	private static List<ExtraCurve> parseExtraCurves(JsonNode fig) {
+		JsonNode extra = fig.get("extra_expressions");
+		if (extra == null || !extra.isArray()) {
+			return List.of();
+		}
+		List<ExtraCurve> curves = new ArrayList<>();
+		for (JsonNode item : extra) {
+			if (item == null || item.isNull()) {
+				continue;
+			}
+			if (item.isTextual()) {
+				String e = item.asText("").trim();
+				if (!e.isEmpty()) {
+					curves.add(new ExtraCurve(e, "", false));
+				}
+			} else if (item.isObject()) {
+				String e = item.path("expression").asText("").trim();
+				if (!e.isEmpty()) {
+					String lbl = safeText(item.get("label")).trim();
+					boolean dashed = item.path("dashed").asBoolean(false);
+					curves.add(new ExtraCurve(e, lbl, dashed));
+				}
+			}
+		}
+		return curves;
+	}
+
+	private static boolean hasExtraLabels(JsonNode fig) {
+		return hasExtraLabels(parseExtraCurves(fig));
+	}
+
+	private static boolean hasExtraLabels(List<ExtraCurve> curves) {
+		for (ExtraCurve ec : curves) {
+			if (!ec.label().isBlank()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void drawShadedRegion(PDPageContentStream stream, String exprA, String exprB,
+			double sa, double sb, double xMin, double xMax, double yMin, double yMax,
+			float plotLeft, float plotBottom, float plotW, float plotH) throws IOException {
+		int shadeSamples = 80;
+		List<float[]> upper = new ArrayList<>(shadeSamples + 1);
+		List<float[]> lower = new ArrayList<>(shadeSamples + 1);
+		for (int i = 0; i <= shadeSamples; i++) {
+			double xv = sa + (sb - sa) * i / shadeSamples;
+			double ya = evalExpr(exprA, xv);
+			double yb = exprB == null ? 0.0 : evalExpr(exprB, xv);
+			if (!Double.isFinite(ya) || !Double.isFinite(yb)) {
+				continue;
+			}
+			float px = mapX(xv, xMin, xMax, plotLeft, plotW);
+			float pyA = mapY(ya, yMin, yMax, plotBottom, plotH);
+			float pyB = mapY(yb, yMin, yMax, plotBottom, plotH);
+			upper.add(new float[] { px, pyA });
+			lower.add(new float[] { px, pyB });
+		}
+		if (upper.size() < 2) {
+			return;
+		}
+		stream.saveGraphicsState();
+		stream.addRect(plotLeft, plotBottom, plotW, plotH);
+		stream.clip();
+		stream.setNonStrokingColor(SHADE_FILL);
+		stream.moveTo(upper.getFirst()[0], upper.getFirst()[1]);
+		for (int i = 1; i < upper.size(); i++) {
+			stream.lineTo(upper.get(i)[0], upper.get(i)[1]);
+		}
+		for (int i = lower.size() - 1; i >= 0; i--) {
+			stream.lineTo(lower.get(i)[0], lower.get(i)[1]);
+		}
+		stream.closePath();
+		stream.fill();
+		stream.restoreGraphicsState();
+	}
+
+	private static void drawGraphCurve(PDPageContentStream stream, String expr,
+			double xMin, double xMax, double yMin, double yMax, double ySpan, int samples,
+			float plotLeft, float plotBottom, float plotW, float plotH,
+			Color color, float lineWidth, boolean dashed) throws IOException {
+		stream.setStrokingColor(color);
+		stream.setLineWidth(lineWidth);
+		stream.setLineDashPattern(dashed ? DASH_PATTERN : NO_DASH, 0f);
 		boolean penDown = false;
 		double prevY = Double.NaN;
 		for (int i = 0; i <= samples; i++) {
@@ -301,31 +489,7 @@ final class PdfFigureRenderer {
 		if (penDown) {
 			stream.stroke();
 		}
-		stream.restoreGraphicsState();
-
-		// Plot points
-		JsonNode points = fig.get("graph_points");
-		if (points != null && points.isArray()) {
-			for (JsonNode pt : points) {
-				if (pt.has("x") && pt.has("y") && pt.get("x").isNumber() && pt.get("y").isNumber()) {
-					double pxv = pt.get("x").asDouble();
-					double pyv = pt.get("y").asDouble();
-					if (pxv < xMin || pxv > xMax || pyv < yMin || pyv > yMax) {
-						continue;
-					}
-					float px = mapX(pxv, xMin, xMax, plotLeft, plotW);
-					float py = mapY(pyv, yMin, yMax, plotBottom, plotH);
-					fillCircle(stream, px, py, 2.1f, POINT);
-					String label = safeText(pt.get("label"));
-					if (!label.isBlank()) {
-						text.draw(AIResponseValidator.sanitizeDisplayText(label), px + 3.5f, py + 2.5f, 6.8f, LABEL,
-								false, false);
-					}
-				}
-			}
-		}
-
-		return boxBottom - 4f;
+		stream.setLineDashPattern(NO_DASH, 0f);
 	}
 
 	private static float drawVariationTable(PDPageContentStream stream, JsonNode fig, float x, float topY,

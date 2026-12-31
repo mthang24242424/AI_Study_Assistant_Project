@@ -65,4 +65,24 @@ class PromptBuilderTest {
 		assertThat(prompt.responseSchema()).isNotNull();
 		assertThat(system).contains("SOLVE-FIRST", "Không chèn ký tự xuống dòng thật");
 	}
+
+	@Test
+	void includesExtraExpressionsAndShadeRangeInPromptAndSchema() {
+		PromptBuilder.Prompt prompt = builder.build("Nội dung", 10, "MEDIUM");
+
+		assertThat(prompt.systemInstruction()).contains("extra_expressions", "shade_x_range", "y = x - 1");
+		@SuppressWarnings("unchecked")
+		var props = (java.util.Map<String, Object>) prompt.responseSchema().get("properties");
+		@SuppressWarnings("unchecked")
+		var questions = (java.util.Map<String, Object>) props.get("questions");
+		@SuppressWarnings("unchecked")
+		var qItems = (java.util.Map<String, Object>) questions.get("items");
+		@SuppressWarnings("unchecked")
+		var qProps = (java.util.Map<String, Object>) qItems.get("properties");
+		@SuppressWarnings("unchecked")
+		var fig = (java.util.Map<String, Object>) qProps.get("figure");
+		@SuppressWarnings("unchecked")
+		var figProps = (java.util.Map<String, Object>) fig.get("properties");
+		assertThat(figProps).containsKeys("expression", "extra_expressions", "shade_x_range");
+	}
 }

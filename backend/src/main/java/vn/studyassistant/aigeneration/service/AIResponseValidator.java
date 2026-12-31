@@ -494,7 +494,44 @@ public class AIResponseValidator {
 				JsonNode xMax = figure.get("x_max");
 				JsonNode yMin = figure.get("y_min");
 				JsonNode yMax = figure.get("y_max");
+				JsonNode extra = figure.get("extra_expressions");
+				boolean extraValid = true;
+				if (extra != null && !extra.isNull()) {
+					if (!extra.isArray()) {
+						extraValid = false;
+					} else {
+						for (JsonNode item : extra) {
+							if (item == null || item.isNull()) {
+								extraValid = false;
+								break;
+							}
+							if (item.isTextual()) {
+								if (item.asText("").isBlank()) {
+									extraValid = false;
+									break;
+								}
+							} else if (item.isObject()) {
+								if (item.path("expression").asText("").isBlank()) {
+									extraValid = false;
+									break;
+								}
+							} else {
+								extraValid = false;
+								break;
+							}
+						}
+					}
+				}
+				JsonNode shade = figure.get("shade_x_range");
+				boolean shadeValid = true;
+				if (shade != null && !shade.isNull()) {
+					shadeValid = shade.isArray() && shade.size() == 2
+							&& shade.get(0).isNumber() && shade.get(1).isNumber()
+							&& shade.get(0).asDouble() < shade.get(1).asDouble();
+				}
 				yield !expr.isBlank()
+						&& extraValid
+						&& shadeValid
 						&& (xMin == null || xMin.isNull() || xMax == null || xMax.isNull()
 								|| (xMin.isNumber() && xMax.isNumber() && xMin.asDouble() < xMax.asDouble()))
 						&& (yMin == null || yMin.isNull() || yMax == null || yMax.isNull()

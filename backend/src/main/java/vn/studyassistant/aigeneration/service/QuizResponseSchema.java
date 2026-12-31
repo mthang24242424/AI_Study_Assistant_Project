@@ -29,6 +29,15 @@ public final class QuizResponseSchema {
 				List.of("x", "y"),
 				false);
 
+		Map<String, Object> extraCurve = object(
+				ordered(
+						"expression", string(false),
+						"label", string(true),
+						"dashed", bool(true)),
+				List.of("expression", "label", "dashed"),
+				List.of("expression"),
+				false);
+
 		Map<String, Object> vertex = object(
 				ordered(
 						"id", string(false),
@@ -74,6 +83,8 @@ public final class QuizResponseSchema {
 						"type", stringEnum(List.of("function_graph", "variation_table", "geometry")),
 						"caption", string(true),
 						"expression", string(true),
+						"extra_expressions", nullableArray(extraCurve),
+						"shade_x_range", nullableArray(number(false)),
 						"x_min", number(true),
 						"x_max", number(true),
 						"y_min", number(true),
@@ -92,7 +103,7 @@ public final class QuizResponseSchema {
 						"right_angles", nullableArray(rightAngle)),
 				List.of(
 						"type", "caption",
-						"expression", "x_min", "x_max", "y_min", "y_max", "asymptotes_x", "asymptotes_y", "graph_points",
+						"expression", "extra_expressions", "shade_x_range", "x_min", "x_max", "y_min", "y_max", "asymptotes_x", "asymptotes_y", "graph_points",
 						"x_values", "y_prime_marks", "y_prime_signs", "y_values", "y_arrows",
 						"vertices", "segments", "circles", "right_angles"),
 				List.of("type"),

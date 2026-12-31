@@ -304,6 +304,25 @@ class AIResponseValidatorTest {
 				.isInstanceOf(AIResponseValidationException.class);
 	}
 
+	@Test
+	void validatesExtraExpressionsAndShadeRangeOnFunctionGraph() throws Exception {
+		var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+		var validMulti = mapper.readTree("""
+				{"type":"function_graph","expression":"x^2 - 4*x + 3","extra_expressions":[{"expression":"x - 1","label":"y = x - 1","dashed":false}],"shade_x_range":[1,4],"x_min":-1,"x_max":5,"y_min":-2,"y_max":5}
+				""");
+		assertThat(AIResponseValidator.isValidFigure(validMulti)).isTrue();
+
+		var emptyExtra = mapper.readTree("""
+				{"type":"function_graph","expression":"x^2","extra_expressions":[{"expression":"   "}]}
+				""");
+		assertThat(AIResponseValidator.isValidFigure(emptyExtra)).isFalse();
+
+		var badShade = mapper.readTree("""
+				{"type":"function_graph","expression":"x^2","shade_x_range":[4,1]}
+				""");
+		assertThat(AIResponseValidator.isValidFigure(badShade)).isFalse();
+	}
+
 	private GeneratedQuestion question(String text) {
 		return new GeneratedQuestion(text, Map.of("A", "a", "B", "b", "C", "c", "D", "d"), "A", "Giải thích", null);
 	}

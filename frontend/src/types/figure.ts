@@ -4,10 +4,18 @@ export interface GraphPoint {
   label?: string | null;
 }
 
+export interface GraphExtraCurve {
+  expression: string;
+  label?: string | null;
+  dashed?: boolean | null;
+}
+
 export interface FunctionGraphFigure {
   type: "function_graph";
   caption?: string | null;
   expression: string;
+  extra_expressions?: Array<GraphExtraCurve | string> | null;
+  shade_x_range?: number[] | null;
   x_min?: number | null;
   x_max?: number | null;
   y_min?: number | null;

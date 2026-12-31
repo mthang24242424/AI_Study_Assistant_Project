@@ -4,9 +4,135 @@ import { compileMathExpr } from "@/lib/math-expr";
 import type {
   FunctionGraphFigure,
   GeometryFigure,
+  GraphExtraCurve,
   QuestionFigure,
   VariationTableFigure,
 } from "@/types/figure";
+
+const EXTRA_CURVE_COLORS = ["#059669", "#d97706", "#dc2626", "#7c3aed"] as const;
+
+interface NormalizedExtraCurve {
+  expression: string;
+  label: string;
+  dashed: boolean;
+}
+
+function normalizeExtraCurves(
+  raw: FunctionGraphFigure["extra_expressions"],
+): NormalizedExtraCurve[] {
+  if (!raw || raw.length === 0) return [];
+  const out: NormalizedExtraCurve[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const expr = item.trim();
+      if (expr) out.push({ expression: expr, label: "", dashed: false });
+    } else if (item && typeof item === "object") {
+      const expr = (item as GraphExtraCurve).expression?.trim() ?? "";
+      if (expr) {
+        out.push({
+          expression: expr,
+          label: item.label?.trim() ?? "",
+          dashed: Boolean(item.dashed),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function buildGraphCurvePath(
+  expression: string,
+  asymptotesX: number[],
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  pad: number,
+  innerW: number,
+  innerH: number,
+): string {
+  const fn = compileMathExpr(expression);
+  if (!fn) return "";
+  const samples = 320;
+  const ySpan = yMax - yMin;
+  const yLimitTop = yMax + ySpan * 0.25;
+  const yLimitBot = yMin - ySpan * 0.25;
+
+  let d = "";
+  let penDown = false;
+  let prevY = 0;
+
+  for (let i = 0; i <= samples; i++) {
+    const x = xMin + (i / samples) * (xMax - xMin);
+    const nearAsymptote = asymptotesX.some((ax) => Math.abs(x - ax) < (xMax - xMin) / samples);
+    if (nearAsymptote) {
+      penDown = false;
+      continue;
+    }
+    const y = fn(x);
+    if (!Number.isFinite(y) || y > yLimitTop || y < yLimitBot) {
+      penDown = false;
+      continue;
+    }
+    if (penDown && Math.abs(y - prevY) > ySpan * 0.85) {
+      penDown = false;
+    }
+    const sx = (pad + ((x - xMin) / (xMax - xMin)) * innerW).toFixed(2);
+    const sy = (pad + ((yMax - y) / (yMax - yMin)) * innerH).toFixed(2);
+    d += penDown ? ` L ${sx} ${sy}` : ` M ${sx} ${sy}`;
+    penDown = true;
+    prevY = y;
+  }
+  return d.trim();
+}
+
+function buildShadedRegionPath(
+  exprA: string,
+  exprB: string | null,
+  range: number[] | null | undefined,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  pad: number,
+  innerW: number,
+  innerH: number,
+): string {
+  if (!range || range.length !== 2) return "";
+  const rawA = range[0];
+  const rawB = range[1];
+  if (!Number.isFinite(rawA) || !Number.isFinite(rawB) || rawA >= rawB) return "";
+  const sa = Math.max(xMin, rawA);
+  const sb = Math.min(xMax, rawB);
+  if (sa >= sb) return "";
+
+  const fnA = compileMathExpr(exprA);
+  const fnB = exprB ? compileMathExpr(exprB) : () => 0;
+  if (!fnA || !fnB) return "";
+
+  const steps = 100;
+  const upper: string[] = [];
+  const lower: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = sa + (i / steps) * (sb - sa);
+    const ya = fnA(x);
+    const yb = fnB(x);
+    if (!Number.isFinite(ya) || !Number.isFinite(yb)) continue;
+    const sx = (pad + ((x - xMin) / (xMax - xMin)) * innerW).toFixed(2);
+    const syA = (pad + ((yMax - ya) / (yMax - yMin)) * innerH).toFixed(2);
+    const syB = (pad + ((yMax - yb) / (yMax - yMin)) * innerH).toFixed(2);
+    upper.push(`${sx} ${syA}`);
+    lower.push(`${sx} ${syB}`);
+  }
+  if (upper.length < 2) return "";
+  const reversedLower = lower.toReversed();
+  return `M ${upper.join(" L ")} L ${reversedLower.join(" L ")} Z`;
+}
+
+function formatLegendText(label: string): string {
+  if (label.includes("$")) return label;
+  return /[\\^_]/.test(label) ? `$${label}$` : label;
+}
 
 function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
   const xMin = figure.x_min ?? -4;
@@ -23,42 +149,64 @@ function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
   const mapX = (x: number) => pad + ((x - xMin) / (xMax - xMin)) * innerW;
   const mapY = (y: number) => pad + ((yMax - y) / (yMax - yMin)) * innerH;
 
-  const pathData = useMemo(() => {
-    const fn = compileMathExpr(figure.expression);
-    if (!fn) return "";
-    const samples = 320;
-    const asymptotesX = figure.asymptotes_x ?? [];
-    const ySpan = yMax - yMin;
-    const yLimitTop = yMax + ySpan * 0.25;
-    const yLimitBot = yMin - ySpan * 0.25;
+  const extraCurves = useMemo(
+    () => normalizeExtraCurves(figure.extra_expressions),
+    [figure.extra_expressions],
+  );
 
-    let d = "";
-    let penDown = false;
-    let prevY = 0;
+  const pathData = useMemo(
+    () =>
+      buildGraphCurvePath(
+        figure.expression,
+        figure.asymptotes_x ?? [],
+        xMin,
+        xMax,
+        yMin,
+        yMax,
+        pad,
+        innerW,
+        innerH,
+      ),
+    [figure.expression, figure.asymptotes_x, xMin, xMax, yMin, yMax, innerW, innerH],
+  );
 
-    for (let i = 0; i <= samples; i++) {
-      const x = xMin + (i / samples) * (xMax - xMin);
-      const nearAsymptote = asymptotesX.some((ax) => Math.abs(x - ax) < (xMax - xMin) / samples);
-      if (nearAsymptote) {
-        penDown = false;
-        continue;
-      }
-      const y = fn(x);
-      if (!Number.isFinite(y) || y > yLimitTop || y < yLimitBot) {
-        penDown = false;
-        continue;
-      }
-      if (penDown && Math.abs(y - prevY) > ySpan * 0.85) {
-        penDown = false;
-      }
-      const sx = (pad + ((x - xMin) / (xMax - xMin)) * innerW).toFixed(2);
-      const sy = (pad + ((yMax - y) / (yMax - yMin)) * innerH).toFixed(2);
-      d += penDown ? ` L ${sx} ${sy}` : ` M ${sx} ${sy}`;
-      penDown = true;
-      prevY = y;
-    }
-    return d.trim();
-  }, [figure.expression, figure.asymptotes_x, xMin, xMax, yMin, yMax, innerW, innerH]);
+  const extraPaths = useMemo(
+    () =>
+      extraCurves.map((curve) => ({
+        ...curve,
+        d: buildGraphCurvePath(
+          curve.expression,
+          figure.asymptotes_x ?? [],
+          xMin,
+          xMax,
+          yMin,
+          yMax,
+          pad,
+          innerW,
+          innerH,
+        ),
+      })),
+    [extraCurves, figure.asymptotes_x, xMin, xMax, yMin, yMax, innerW, innerH],
+  );
+
+  const shadedPath = useMemo(
+    () =>
+      buildShadedRegionPath(
+        figure.expression,
+        extraCurves[0]?.expression ?? null,
+        figure.shade_x_range,
+        xMin,
+        xMax,
+        yMin,
+        yMax,
+        pad,
+        innerW,
+        innerH,
+      ),
+    [figure.expression, extraCurves, figure.shade_x_range, xMin, xMax, yMin, yMax, innerW, innerH],
+  );
+
+  const legendItems = extraPaths.filter((item) => item.label.length > 0);
 
   const xAxisY = Math.min(height - pad, Math.max(pad, mapY(0)));
   const yAxisX = Math.min(width - pad, Math.max(pad, mapX(0)));
@@ -80,19 +228,20 @@ function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
   }
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      className="mx-auto w-full max-w-[360px] rounded-xl border bg-white text-slate-900"
-      role="img"
-      aria-label={figure.caption ?? `Đồ thị hàm số y = ${figure.expression}`}
-    >
-      <defs>
-        <clipPath id={clipId}>
-          <rect x={pad} y={pad} width={innerW} height={innerH} />
-        </clipPath>
-      </defs>
+    <div className="mx-auto w-full max-w-[360px]">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full rounded-xl border bg-white text-slate-900"
+        role="img"
+        aria-label={figure.caption ?? `Đồ thị hàm số y = ${figure.expression}`}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={pad} y={pad} width={innerW} height={innerH} />
+          </clipPath>
+        </defs>
 
-      {/* Grid */}
+        {/* Grid */}
       {Array.from({ length: Math.floor(xMax) - Math.ceil(xMin) + 1 }, (_, i) => Math.ceil(xMin) + i).map((gx) => (
         <line
           key={`gx-${gx}`}
@@ -115,6 +264,16 @@ function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
           strokeWidth={0.75}
         />
       ))}
+
+      {/* Shaded region (drawn behind axes & curves) */}
+      {shadedPath && (
+        <path
+          d={shadedPath}
+          fill="rgba(79, 70, 229, 0.14)"
+          stroke="none"
+          clipPath={`url(#${clipId})`}
+        />
+      )}
 
       {/* Axes */}
       <line x1={pad - 6} y1={xAxisY} x2={width - pad + 10} y2={xAxisY} stroke="#1e293b" strokeWidth={1.3} />
@@ -185,7 +344,7 @@ function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
         />
       ))}
 
-      {/* Curve */}
+      {/* Curves */}
       {pathData && (
         <path
           d={pathData}
@@ -194,6 +353,19 @@ function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
           strokeWidth={2}
           clipPath={`url(#${clipId})`}
         />
+      )}
+      {extraPaths.map((curve, idx) =>
+        curve.d ? (
+          <path
+            key={`extra-${idx}`}
+            d={curve.d}
+            fill="none"
+            stroke={EXTRA_CURVE_COLORS[idx % EXTRA_CURVE_COLORS.length]}
+            strokeWidth={1.8}
+            strokeDasharray={curve.dashed ? "5 4" : undefined}
+            clipPath={`url(#${clipId})`}
+          />
+        ) : null,
       )}
 
       {/* Key points */}
@@ -213,7 +385,32 @@ function FunctionGraphSvg({ figure }: { figure: FunctionGraphFigure }) {
           </g>
         );
       })}
-    </svg>
+      </svg>
+      {legendItems.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-700">
+          {legendItems.map((item, idx) => {
+            const colorIndex = extraPaths.indexOf(item);
+            const color = EXTRA_CURVE_COLORS[colorIndex % EXTRA_CURVE_COLORS.length];
+            return (
+              <span key={`legend-${idx}`} className="inline-flex items-center gap-1.5">
+                <svg width="16" height="6" viewBox="0 0 16 6" aria-hidden="true">
+                  <line
+                    x1="0"
+                    y1="3"
+                    x2="16"
+                    y2="3"
+                    stroke={color}
+                    strokeWidth="2"
+                    strokeDasharray={item.dashed ? "4 3" : undefined}
+                  />
+                </svg>
+                <MathText text={formatLegendText(item.label)} />
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

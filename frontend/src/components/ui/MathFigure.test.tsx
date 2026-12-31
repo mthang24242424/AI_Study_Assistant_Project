@@ -67,4 +67,36 @@ describe("MathText and MathFigure", () => {
     );
     expect(container.querySelectorAll("svg line")).toHaveLength(3);
   });
+
+  it("renders function_graph with extra_expressions, dashed line, shade_x_range, and legend", () => {
+    const { container } = render(
+      <MathFigure
+        figure={{
+          type: "function_graph",
+          expression: "x^2 - 4*x + 3",
+          extra_expressions: [
+            { expression: "x - 1", label: "y = x - 1", dashed: false },
+            { expression: "2", label: "y = 2", dashed: true },
+          ],
+          shade_x_range: [1, 4],
+          x_min: -1,
+          x_max: 5,
+          y_min: -2,
+          y_max: 5,
+          graph_points: [
+            { x: 1, y: 0 },
+            { x: 4, y: 3 },
+          ],
+        }}
+      />,
+    );
+
+    const paths = container.querySelectorAll("svg path");
+    // 1 shaded region + 1 main curve + 2 extra curves
+    expect(paths.length).toBeGreaterThanOrEqual(4);
+    expect(container.querySelector('svg path[stroke-dasharray="5 4"]')).toBeInTheDocument();
+    expect(container.querySelector('svg path[fill="rgba(79, 70, 229, 0.14)"]')).toBeInTheDocument();
+    expect(screen.getByText(/y = x - 1|x - 1/)).toBeInTheDocument();
+    expect(screen.getByText(/y = 2/)).toBeInTheDocument();
+  });
 });

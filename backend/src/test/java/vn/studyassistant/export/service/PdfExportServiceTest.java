@@ -906,4 +906,38 @@ class PdfExportServiceTest {
 			assertTrue(text.contains("-"), () -> "Normalized minus sign missing in: " + text);
 		}
 	}
+
+	@Test
+	void rendersMultiCurveFunctionGraphWithShadedRegionAndLegend() throws Exception {
+		ObjectMapper mapper = new ObjectMapper();
+		var multiGraph = mapper.readTree("""
+				{"type":"function_graph","caption":"Miền phẳng giới hạn","expression":"x^2 - 4*x + 3","extra_expressions":[{"expression":"x - 1","label":"y = x - 1","dashed":false}],"shade_x_range":[1,4],"x_min":-1,"x_max":5,"y_min":-2,"y_max":5,"graph_points":[{"x":1,"y":0},{"x":4,"y":3}]}
+				""");
+
+		PdfExportService service = createService(
+				"Đề Toán",
+				"Toán học",
+				"HARD",
+				List.of(new MockQuestion(
+						"Placeholder", "{\"A\":\"1\",\"B\":\"2\",\"C\":\"3\",\"D\":\"4\"}", "A", "OK", null)));
+
+		PdfExportRequest request = new PdfExportRequest(
+				"blank", "Đề tích phân", null, "Toán học", 15, false,
+				"AUTO", "MEDIUM", "INDIGO", false, false, false, true,
+				null, null, null, "Câu", null, null,
+				List.of(new PdfExportRequest.QuestionOverride(
+						"Tính diện tích miền phẳng giới hạn bởi $y = x^2 - 4x + 3$ và $y = x - 1$:",
+						Map.of("A", "$\\frac{9}{2}$", "B", "$\\frac{7}{2}$", "C", "$4$", "D", "$5$"),
+						"A", null, null, "LEFT", multiGraph)),
+				true, 10.5f, 1.4f, "LEFT", "NORMAL", "CARD", true, true,
+				"LEFT", "LEFT", "LEFT", "LEFT", "LEFT", "LEFT", null);
+
+		byte[] pdf = service.export(UUID.randomUUID(), UUID.randomUUID(), request);
+		try (var document = Loader.loadPDF(pdf)) {
+			String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+			assertTrue(text.contains("y = x - 1"), () -> "Missing legend label in: " + text);
+			assertTrue(text.contains("Miền phẳng giới hạn"), () -> text);
+			assertFalse(text.contains("?"), () -> "Unexpected '?' glyph in: " + text);
+		}
+	}
 }
